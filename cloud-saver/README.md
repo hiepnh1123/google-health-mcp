@@ -36,7 +36,7 @@ Mất mạng thì tệp nằm trong hàng đợi và tự tải lên sau. Trùng
 Cần JDK 17+ và Android SDK 36.
 
 ```sh
-cd android
+cd cloud-saver
 ./gradlew :app:assembleDebug     # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew test :app:lintDebug
 ```
