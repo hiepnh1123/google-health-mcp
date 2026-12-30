@@ -1,0 +1,45 @@
+# Cloud Saver
+
+App Android lưu tệp thẳng vào iCloud Drive, để mở trên iPhone, iPad và Mac trong ứng dụng Tệp/Finder.
+*Android app that saves files straight to iCloud Drive, so they show up in Files/Finder on Apple devices.*
+
+Độc lập với MCP server ở thư mục gốc. *Independent of the MCP server in the repository root.*
+
+## Cách dùng / Usage
+
+1. Mở app, bấm **Đăng nhập iCloud**, đăng nhập trên trang của Apple và chọn tin cậy trình duyệt.
+2. Chọn thư mục đích (mặc định là gốc iCloud Drive).
+3. Ở app bất kỳ: **Chia sẻ → Lưu vào iCloud Drive**. Hoặc bấm **Chọn tệp để tải lên** trong app.
+
+Mất mạng thì tệp nằm trong hàng đợi và tự tải lên sau. Trùng tên thì không ghi đè.
+
+## Giới hạn / Limitations
+
+| | |
+|---|---|
+| API không chính thức / Private API | Apple không có API iCloud Drive cho Android. App gọi API web mà icloud.com dùng; Apple có thể đổi bất cứ lúc nào. |
+| Phiên hết hạn / Session expiry | Khi Apple yêu cầu, app báo để đăng nhập lại; tệp đang chờ được giữ nguyên. |
+| Advanced Data Protection | Phải bật “Truy cập dữ liệu iCloud trên web” và duyệt trên thiết bị Apple; quyền này ngắn hạn nên phải duyệt lại thường xuyên. |
+| Chỉ tải lên / Upload only | Không tải xuống, không đồng bộ hai chiều. |
+| Thư mục được chia sẻ / Shared folders | Không hiện trong danh sách chọn. |
+| Mất mạng đúng bước cuối | Tệp có thể bị lưu hai bản (không mất tệp). |
+| iCloud Trung Quốc (icloud.com.cn) | Chưa hỗ trợ. |
+
+## Bảo mật / Security
+
+- App không đọc mật khẩu Apple; chỉ dùng cookie phiên do WebView giữ trong vùng riêng của app.
+- Không có máy chủ trung gian: tệp đi thẳng từ điện thoại tới Apple.
+- Tắt sao lưu Android cho app, để cookie và tệp đang chờ không rời máy.
+
+## Build
+
+Cần JDK 17+ và Android SDK 36.
+
+```sh
+cd android
+./gradlew :app:assembleDebug     # app/build/outputs/apk/debug/app-debug.apk
+./gradlew test :app:lintDebug
+```
+
+- `core/`: giao thức iCloud Drive, Kotlin thuần, test bằng server giả lập.
+- `app/`: giao diện, hàng đợi, WorkManager.

@@ -1,0 +1,69 @@
+package dev.cloudsaver.app
+
+import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.webkit.CookieManager
+import android.webkit.WebSettings
+import android.webkit.WebStorage
+import androidx.core.content.edit
+import dev.cloudsaver.core.CookieStore
+import dev.cloudsaver.core.Folder
+import dev.cloudsaver.core.ICloudDrive
+
+class App : Application() {
+    /** Created on first use: it starts WebView, which is slow. */
+    val drive by lazy { ICloudDrive(WebViewCookies, WebSettings.getDefaultUserAgent(this)) }
+    val queue by lazy { UploadQueue(this) }
+
+    override fun onCreate() {
+        super.onCreate()
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL, getString(R.string.channel), NotificationManager.IMPORTANCE_LOW),
+        )
+    }
+
+    /** The folder new files go to, with a readable path. */
+    var destination: Destination
+        get() = prefs().run {
+            Destination(
+                getString("folderId", null) ?: Folder.ROOT.documentId,
+                getString("folderPath", null) ?: Folder.ROOT.name,
+            )
+        }
+        set(value) = prefs().edit {
+            putString("folderId", value.folderId)
+            putString("folderPath", value.path)
+        }
+
+    /** Forgets everything tied to the account; queued files are left to the user. */
+    fun signOut() {
+        CookieManager.getInstance().run {
+            removeAllCookies(null)
+            flush()
+        }
+        WebStorage.getInstance().deleteAllData()
+        prefs().edit { clear() }
+    }
+
+    private fun prefs() = getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    companion object {
+        const val CHANNEL = "uploads"
+    }
+}
+
+data class Destination(val folderId: String, val path: String)
+
+val Context.app get() = applicationContext as App
+
+/** Shares the cookies of the WebView the user signed in with. */
+private object WebViewCookies : CookieStore {
+    private val manager get() = CookieManager.getInstance()
+    override fun get(url: String): String? = manager.getCookie(url)
+    override fun set(url: String, setCookie: String) {
+        manager.setCookie(url, setCookie)
+        manager.flush()
+    }
+}

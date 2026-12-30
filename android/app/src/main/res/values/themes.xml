@@ -1,0 +1,12 @@
+<resources>
+    <style name="Theme.CloudSaver" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/brand</item>
+    </style>
+    <style name="Theme.CloudSaver.Dialog" parent="Theme.Material3.DayNight.Dialog">
+        <item name="colorPrimary">@color/brand</item>
+        <item name="windowNoTitle">true</item>
+        <item name="windowActionBar">false</item>
+        <item name="android:windowMinWidthMinor">85%</item>
+        <item name="android:windowCloseOnTouchOutside">false</item>
+    </style>
+</resources>

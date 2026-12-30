@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Cloud Saver</string>
+    <string name="share_label">Lưu vào iCloud Drive</string>
+    <string name="sign_in">Đăng nhập iCloud</string>
+    <string name="sign_out">Đăng xuất</string>
+    <string name="sign_out_confirm">Đăng xuất iCloud khỏi ứng dụng? Các tệp đang chờ vẫn nằm trong hàng đợi.</string>
+    <string name="signed_in">Đã đăng nhập iCloud</string>
+    <string name="signed_out">Chưa đăng nhập. Bạn đăng nhập ngay trên trang của Apple; ứng dụng không đọc mật khẩu.</string>
+    <string name="save_to">Lưu vào</string>
+    <string name="change_folder">Đổi thư mục</string>
+    <string name="choose_files">Chọn tệp để tải lên</string>
+    <string name="uploads">Tải lên</string>
+    <string name="no_uploads">Không có tệp nào đang chờ. Ở ứng dụng bất kỳ, bấm Chia sẻ rồi chọn “Lưu vào iCloud Drive”.</string>
+    <string name="waiting">Đang chờ mạng</string>
+    <string name="uploading">Đang tải lên %1$d%%</string>
+    <string name="failed">Chưa tải lên được: %1$s</string>
+    <string name="needs_sign_in">Hãy đăng nhập lại iCloud để tiếp tục</string>
+    <string name="retry">Thử lại</string>
+    <string name="remove">Xóa</string>
+    <string name="remove_confirm">Xóa “%1$s” khỏi hàng đợi? Tệp này chưa được tải lên.</string>
+    <string name="uploaded">Đã lưu vào iCloud Drive</string>
+    <string name="preparing">Đang chuẩn bị tệp…</string>
+    <string name="queued">Đã đưa vào hàng đợi iCloud Drive: %1$d</string>
+    <string name="read_failed">Không đọc được: %1$d</string>
+    <string name="nothing_shared">Không có tệp nào được chia sẻ</string>
+    <string name="new_folder">Thư mục mới</string>
+    <string name="folder_name">Tên thư mục</string>
+    <string name="choose_here">Lưu vào đây</string>
+    <string name="up">⬆ Thư mục cha</string>
+    <string name="loading">Đang tải…</string>
+    <string name="channel">Tải lên</string>
+    <string name="done">Xong</string>
+    <string name="cancel">Hủy</string>
+    <string name="reload">Tải lại trang</string>
+    <string name="desktop_site">Trang cho máy tính</string>
+    <string name="not_ready">Chưa mở được iCloud Drive: %1$s</string>
+    <string name="sign_in_hint">Đăng nhập và chọn tin cậy trình duyệt này. Trang sẽ tự đóng khi mở được iCloud Drive.</string>
+    <string name="no_browser">Không có ứng dụng mở được liên kết này</string>
+</resources>
