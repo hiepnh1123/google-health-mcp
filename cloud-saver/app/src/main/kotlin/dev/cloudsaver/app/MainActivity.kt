@@ -6,7 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.MenuItem
 import android.view.View
-import android.widget.Toast
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -18,6 +18,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dev.cloudsaver.app.databinding.ActivityMainBinding
+import dev.cloudsaver.app.databinding.DialogPhotosBinding
 import dev.cloudsaver.app.databinding.ItemUploadBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -30,12 +31,14 @@ class MainActivity : AppCompatActivity() {
 
     private val pickFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@registerForActivityResult
-        lifecycleScope.launch {
-            val failures = enqueue(uris)
-            if (failures > 0) {
-                Toast.makeText(this@MainActivity, getString(R.string.read_failed, failures), Toast.LENGTH_LONG).show()
-            }
-        }
+        lifecycleScope.launch { enqueue(uris, app.destination) }
+    }
+
+    // Android's photo picker: the app sees only the photos chosen, and needs no permission.
+    private val pickPhotos = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS)) { uris ->
+        if (uris.isEmpty()) return@registerForActivityResult
+        val target = if (app.photosToLibrary) Destination.PHOTOS else app.destination
+        lifecycleScope.launch { enqueue(uris, target, app.removeLocation) }
     }
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -55,6 +58,7 @@ class MainActivity : AppCompatActivity() {
                 showAccount()
             }.show()
         }
+        views.choosePhotos.setOnClickListener { choosePhotos() }
         views.chooseFiles.setOnClickListener { pickFiles.launch(arrayOf("*/*")) }
 
         WorkManager.getInstance(this).getWorkInfosByTagLiveData(UploadQueue.TAG).observe(this, ::showUploads)
@@ -67,6 +71,23 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         showAccount()
+    }
+
+    private fun choosePhotos() {
+        val form = DialogPhotosBinding.inflate(layoutInflater)
+        form.toDrive.text = app.destination.path
+        form.target.check(if (app.photosToLibrary) R.id.toPhotos else R.id.toDrive)
+        form.removeLocation.isChecked = app.removeLocation
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.choose_photos)
+            .setView(form.root)
+            .setPositiveButton(R.string.choose) { _, _ ->
+                app.photosToLibrary = form.toPhotos.isChecked
+                app.removeLocation = form.removeLocation.isChecked
+                pickPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     private fun openSignIn() = startActivity(Intent(this, SignInActivity::class.java))
@@ -107,7 +128,8 @@ class MainActivity : AppCompatActivity() {
             )
         }
         infos.filter { it.state == WorkInfo.State.SUCCEEDED }.forEach { info ->
-            info.outputData.getString(UploadWorker.NAME)?.let { addRow(it, getString(R.string.uploaded), null, null) }
+            val done = if (info.outputData.getBoolean(UploadWorker.TO_PHOTOS, false)) R.string.uploaded_photo else R.string.uploaded
+            info.outputData.getString(UploadWorker.NAME)?.let { addRow(it, getString(done), null, null) }
         }
         views.empty.isVisible = views.uploads.childCount == 0
     }
@@ -143,6 +165,10 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
+    }
+
+    private companion object {
+        const val MAX_PHOTOS = 100
     }
 }
 

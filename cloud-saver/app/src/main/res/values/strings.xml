@@ -67,4 +67,14 @@
     <string name="sort_size_smallest">Size, smallest first</string>
     <string name="sort_type">File type</string>
     <string name="created_on">Created %1$s</string>
+    <string name="choose_photos">Upload photos</string>
+    <string name="choose">Choose photos</string>
+    <string name="to_photos">iCloud Photos (Photos app on iPhone)</string>
+    <string name="remove_location">Remove GPS location from photos</string>
+    <string name="remove_location_hint">Only the uploaded copy changes, not the photo on this phone. Photos that cannot be cleaned for certain are not uploaded.</string>
+    <string name="location_failed">Photos not uploaded because their location could not be removed: %1$d. This is usual for HEIC. To upload them anyway, turn off “Remove GPS location”.</string>
+    <string name="uploaded_photo">Saved to iCloud Photos</string>
+    <string name="queued_photos">Queued for iCloud Photos: %1$d</string>
+    <string name="share_photos_label">Save to iCloud Photos</string>
+    <string name="close">Close</string>
 </resources>

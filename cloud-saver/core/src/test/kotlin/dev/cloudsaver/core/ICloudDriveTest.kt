@@ -23,6 +23,7 @@ class ICloudDriveTest {
     private val server = MockWebServer()
     private val requests = Collections.synchronizedList(mutableListOf<Pair<RecordedRequest, String>>())
     private val overrides = mutableMapOf<String, MockResponse>()
+    private var photoStatus = 200
     private val cookies = object : CookieStore {
         var header: String? = "X-APPLE-WEBAUTH-TOKEN=abc; X-APPLE-WEBAUTH-VALIDATE=\"v=1:t=TOK==:x=2\""
         val stored = mutableListOf<String>()
@@ -41,7 +42,7 @@ class ICloudDriveTest {
                 return MockResponse().setBody(
                     when (path) {
                         "/setup/validate" ->
-                            """{"dsInfo":{"dsid":"42"},"webservices":{"drivews":{"url":"$base/drive"},"docws":{"url":"$base/doc"}}}"""
+                            """{"dsInfo":{"dsid":"42"},"webservices":{"drivews":{"url":"$base/drive"},"docws":{"url":"$base/doc"},"photosupload":{"url":"$base/ph"}}}"""
                         "/drive/retrieveItemDetailsInFolders" -> """[{"items":[
                             {"type":"FOLDER","zone":"com.apple.CloudDocs","drivewsid":"FOLDER::com.apple.CloudDocs::d2","docwsid":"w2","name":"Work"},
                             {"type":"FILE","zone":"com.apple.CloudDocs","drivewsid":"FOLDER::com.apple.CloudDocs::d3","docwsid":"w3","name":"a"},
@@ -55,6 +56,9 @@ class ICloudDriveTest {
                             """{"singleFile":{"fileChecksum":"fc","wrappingKey":"wk","referenceChecksum":"rc","size":5,"receipt":"r"}}"""
                         "/doc/ws/com.apple.CloudDocs/update/documents" ->
                             """{"status":{"status_code":0},"results":[{"status":{"status_code":0}}]}"""
+                        "/ph/photosupload/createUploadUrl" ->
+                            """{"uploadUrls":{"${JSONObject(requests.last().second).getJSONObject("assets").keys().next()}":"$base/content?p=1"}}"""
+                        "/ph/photosupload/putAsset" -> """[{"cplAsset":"A","response":{"status":$photoStatus}}]"""
                         else -> error("unexpected $path")
                     },
                 ).addHeader("Set-Cookie", "fresh=1; Path=/")
@@ -186,6 +190,43 @@ class ICloudDriveTest {
         drive.download(drive.openSession(), remote.copy(size = 0), target)
         assertEquals(0, target.length())
         assertEquals(1, requests.size)
+    }
+
+    private fun uploadPhoto() = drive.uploadPhoto(
+        drive.openSession(), tmp.newFile().apply { writeText("hello") }, "ảnh.jpg", 1_700_000_000_123,
+    )
+
+    @Test fun `uploads a photo to the library`() {
+        assertTrue(uploadPhoto())
+        assertEquals("hello", requests[2].second)
+        val body = JSONObject(requests[3].second)
+        assertEquals("PrimarySync", body.getString("zoneName"))
+        val file = body.getJSONArray("files").getJSONObject(0)
+        assertEquals("ảnh.jpg", file.getString("fileName"))
+        assertEquals("wk", file.getJSONObject("singleFileUploadRequest").getString("wrappingKey"))
+    }
+
+    @Test fun `photo already there is fine, refused photo is an error`() {
+        photoStatus = 409
+        assertFalse(uploadPhoto())
+        photoStatus = 400
+        assertThrows(ICloudException::class.java) { uploadPhoto() }
+    }
+
+    @Test fun `nothing is sent to a server that is not Apple's`() {
+        val other = MockWebServer().apply { start() }
+        val stranger = other.url("/x").newBuilder().host("localhost.localdomain").build().toString()
+            .takeIf { runCatching { java.net.InetAddress.getByName("localhost.localdomain") }.isSuccess }
+            ?: other.url("/x").newBuilder().host("127.0.0.1").build().toString()
+        // Directly, and by way of a redirect.
+        overrides["/doc/ws/com.apple.CloudDocs/upload/web"] =
+            MockResponse().setBody("""[{"document_id":"D","url":"$stranger"}]""")
+        assertThrows(ICloudException::class.java) { upload() }
+        overrides["/doc/ws/com.apple.CloudDocs/upload/web"] =
+            MockResponse().setResponseCode(307).setHeader("Location", stranger)
+        assertThrows(ICloudException::class.java) { upload() }
+        assertEquals(0, other.requestCount)
+        other.shutdown()
     }
 
     @Test fun `creates folder`() {

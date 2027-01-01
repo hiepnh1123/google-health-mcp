@@ -4,6 +4,7 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import android.webkit.WebStorage
@@ -49,6 +50,15 @@ class App : Application() {
             ?.let { saved -> SortOrder.entries.find { it.name == saved } } ?: SortOrder.NAME_ASC
         set(value) = prefs().edit { putString("sort", value.name) }
 
+    /** Whether picked photos go to the photo library rather than the chosen folder. */
+    var photosToLibrary: Boolean
+        get() = prefs().getBoolean("photosToLibrary", true)
+        set(value) = prefs().edit { putBoolean("photosToLibrary", value) }
+
+    var removeLocation: Boolean
+        get() = prefs().getBoolean("removeLocation", true)
+        set(value) = prefs().edit { putBoolean("removeLocation", value) }
+
     /** Forgets everything tied to the account; queued files are left to the user. */
     fun signOut() {
         CookieManager.getInstance().run {
@@ -68,7 +78,17 @@ class App : Application() {
     }
 }
 
-data class Destination(val folderId: String, val path: String)
+data class Destination(val folderId: String, val path: String) {
+    companion object {
+        /** The photo library instead of a folder. */
+        val PHOTOS = Destination("icloud-photos", "iCloud Photos")
+    }
+}
+
+/** Logs the kind of failure only: messages can hold file names, and logs get shared. */
+fun logFailure(tag: String, what: String, e: Throwable) {
+    Log.w(tag, "$what: ${e.javaClass.simpleName}")
+}
 
 val Context.app get() = applicationContext as App
 

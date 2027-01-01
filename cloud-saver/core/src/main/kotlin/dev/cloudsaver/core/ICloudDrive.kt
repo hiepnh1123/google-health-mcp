@@ -3,6 +3,7 @@ package dev.cloudsaver.core
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -18,6 +19,7 @@ import java.io.File
 import java.io.IOException
 import java.text.Normalizer
 import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -81,9 +83,12 @@ class Session internal constructor(
     internal val driveUrl: String,
     internal val documentUrl: String,
     internal val dsid: String,
+    /** Null when the account has no iCloud Photos on the web. */
+    internal val photosUrl: String?,
 )
 
 private const val ZONE = "com.apple.CloudDocs"
+private const val PHOTO_ZONE = "PrimarySync"
 
 /**
  * Minimal client for the private web API that icloud.com itself uses for iCloud Drive.
@@ -105,6 +110,11 @@ class ICloudDrive(
         // A network interceptor runs for every hop, so a redirect to another host
         // only ever receives the cookies that belong to that host.
         .addNetworkInterceptor(Interceptor { chain ->
+            // Addresses for file contents come from server answers. Nothing is sent, not even
+            // cookies, before this confirms that the server is Apple's and encrypted.
+            if (!isTrusted(chain.request().url)) {
+                throw ICloudException("Refused to send data to ${chain.request().url.host}")
+            }
             val url = chain.request().url.toString()
             val request = chain.request().newBuilder()
                 .apply { cookies.get(url)?.let { header("Cookie", it) } }
@@ -114,6 +124,12 @@ class ICloudDrive(
             }
         })
         .build()
+
+    private fun isTrusted(url: HttpUrl): Boolean {
+        val setup = setupUrl.toHttpUrl()
+        if (url.scheme == setup.scheme && url.host == setup.host) return true
+        return url.isHttps && APPLE_HOSTS.any { url.host == it || url.host.endsWith(".$it") }
+    }
 
     fun hasSessionCookie(): Boolean =
         cookies.get(setupUrl)?.contains("X-APPLE-WEBAUTH-TOKEN=") == true
@@ -129,7 +145,8 @@ class ICloudDrive(
             }
         val dsid = account.optJSONObject("dsInfo")?.optString("dsid").orEmpty()
         if (dsid.isEmpty()) throw SignInRequiredException("Sign-in is not complete")
-        return Session(service("drivews"), service("docws"), dsid)
+        val photos = services?.optJSONObject("photosupload")?.optString("url")?.ifEmpty { null }
+        return Session(service("drivews"), service("docws"), dsid, photos)
     }
 
     /** Everything in [folder]: folders first, then files, by name. */
@@ -329,6 +346,69 @@ class ICloudDrive(
         }
     }
 
+    /**
+     * Adds [file] to the iCloud Photos library. Returns false when the library has it already.
+     *
+     * Like [upload] this reserves a place, sends the bytes, and then registers the photo.
+     */
+    fun uploadPhoto(
+        session: Session,
+        file: File,
+        name: String,
+        modifiedAt: Long,
+        onProgress: (sent: Long, total: Long) -> Unit = { _, _ -> },
+    ): Boolean {
+        val service = session.photosUrl ?: throw ICloudException("iCloud Photos is not available for this account")
+        val size = file.length()
+        val id = UUID.randomUUID().toString()
+        val reserved = JSONObject(
+            post(
+                "$service/photosupload/createUploadUrl",
+                session,
+                JSONObject().put("zoneName", PHOTO_ZONE).put("assets", JSONObject().put(id, size)).toString(),
+                type = JSON,
+            ),
+        )
+        val url = reserved.optJSONObject("uploadUrls")?.optString(id)?.ifEmpty { null }
+            ?: throw ICloudException("iCloud Photos gave no upload address")
+
+        val receipt = JSONObject(send(Request.Builder().url(url).post(FileBody(file, size, onProgress))))
+            .getJSONObject("singleFile")
+        val received = receipt.optLong("size", size)
+        if (received != size) throw TemporaryICloudException("iCloud received $received of $size bytes")
+
+        val zone = TimeZone.getDefault()
+        val photo = JSONObject()
+            .put("fileName", name)
+            .put("lastModDate", modifiedAt)
+            // Minutes from local time to UTC, the way browsers count.
+            .put("timeZoneOffset", -zone.getOffset(modifiedAt) / 60_000)
+            .put("singleFileUploadRequest", receipt)
+        val results = JSONArray(
+            post(
+                "$service/photosupload/putAsset",
+                session,
+                JSONObject()
+                    .put("zoneName", PHOTO_ZONE)
+                    .put("files", JSONArray().put(photo))
+                    .put("localTimeZoneId", zone.id)
+                    .put("importGroup", id)
+                    .toString(),
+                type = JSON,
+            ),
+        )
+        if (results.length() != 1) throw ICloudException("iCloud Photos gave an unexpected answer")
+        val response = results.getJSONObject(0).optJSONObject("response")
+        val status = response?.optInt("status") ?: 0
+        return when {
+            status == 409 -> false
+            status < 400 -> true
+            response?.optBoolean("isRetryable") == true ->
+                throw TemporaryICloudException("iCloud Photos is unavailable ($status)")
+            else -> throw ICloudException("iCloud Photos refused the photo ($status)")
+        }
+    }
+
     private fun uploadToken(): String {
         val cookie = cookies.get(setupUrl).orEmpty().split(';').map { it.trim() }
             .firstOrNull { it.startsWith("X-APPLE-WEBAUTH-VALIDATE=") }
@@ -336,9 +416,15 @@ class ICloudDrive(
             ?: throw SignInRequiredException("The iCloud session has no upload token")
     }
 
-    private fun post(url: String, session: Session?, json: String, token: String? = null): String {
+    private fun post(
+        url: String,
+        session: Session?,
+        json: String,
+        token: String? = null,
+        type: MediaType = TEXT,
+    ): String {
         val target = signed(url.toHttpUrl().newBuilder(), session, token)
-        return send(Request.Builder().url(target).post(json.toRequestBody(TEXT)))
+        return send(Request.Builder().url(target).post(json.toRequestBody(type)))
     }
 
     private fun signed(target: HttpUrl.Builder, session: Session?, token: String?): HttpUrl {
@@ -397,6 +483,8 @@ class ICloudDrive(
     }
 
     private companion object {
+        val APPLE_HOSTS = listOf("icloud.com", "icloud-content.com", "apple.com")
+        val JSON = "application/json".toMediaType()
         val TOKEN = Regex("""\bt=([^:"]+)""")
         val TEXT = "text/plain".toMediaType()
     }

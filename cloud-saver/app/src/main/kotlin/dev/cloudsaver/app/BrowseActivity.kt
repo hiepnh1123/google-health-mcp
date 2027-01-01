@@ -5,7 +5,6 @@ import android.content.ClipData
 import android.content.Intent
 import android.os.Bundle
 import android.text.format.Formatter
-import android.util.Log
 import android.view.MenuItem
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -265,7 +264,7 @@ class BrowseActivity : AppCompatActivity() {
     }
 
     private fun failed(e: Exception) {
-        Log.w("Browse", "Request failed", e)
+        logFailure("Browse", "Request failed", e)
         if (e is SignInRequiredException) {
             signIn.launch(Intent(this, SignInActivity::class.java))
         } else {

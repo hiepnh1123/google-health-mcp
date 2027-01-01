@@ -37,6 +37,7 @@ class UploadQueue(private val context: Context) {
         val name: String = meta.getString("name")
         val mimeType: String? = meta.optString("mimeType").ifEmpty { null }
         val folderId: String = meta.getString("folderId")
+        val toPhotos = folderId == Destination.PHOTOS.folderId
         val modifiedAt: Long = meta.getLong("modifiedAt")
         val addedAt: Long = meta.getLong("addedAt")
         fun delete() = dir.deleteRecursively()
@@ -48,9 +49,14 @@ class UploadQueue(private val context: Context) {
 
     fun item(id: String): Item? = runCatching { Item(File(root, id)) }.getOrNull()
 
-    /** Copies [uri] into the queue and schedules it. Blocking. */
+    /**
+     * Copies [uri] into the queue and schedules it. Blocking.
+     *
+     * With [removeLocation] the copy is cleaned before it can be uploaded; the original on
+     * the phone is never changed.
+     */
     @Throws(IOException::class)
-    fun add(uri: Uri, destination: Destination) {
+    fun add(uri: Uri, destination: Destination, removeLocation: Boolean = false) {
         // A file:// link could make the app read its own private storage.
         if (uri.scheme != ContentResolver.SCHEME_CONTENT) throw IOException("Unsupported link")
         val resolver = context.contentResolver
@@ -58,18 +64,22 @@ class UploadQueue(private val context: Context) {
         if (!dir.mkdirs()) throw IOException("Cannot create the queue folder")
         try {
             val mimeType = resolver.getType(uri)
+            if (destination == Destination.PHOTOS && mimeType?.startsWith("image/") != true) {
+                throw IOException("Not a photo")
+            }
             var name: String? = null
             var modifiedAt = 0L
             // Asking for everything: some providers fail on columns they do not know.
             resolver.query(uri, null, null, null, null)?.use { row ->
                 if (row.moveToFirst()) {
                     name = row.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let(row::getString)
-                    modifiedAt = row.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
-                        .takeIf { it >= 0 }?.let(row::getLong) ?: 0L
+                    modifiedAt = listOf(DocumentsContract.Document.COLUMN_LAST_MODIFIED, "datetaken")
+                        .map(row::getColumnIndex).firstOrNull { it >= 0 }?.let(row::getLong) ?: 0L
                 }
             }
             val input = resolver.openInputStream(uri) ?: throw IOException("Cannot open the file")
             input.use { source -> File(dir, DATA).outputStream().use { source.copyTo(it) } }
+            if (removeLocation) PhotoLocation.remove(File(dir, DATA))
             val now = System.currentTimeMillis()
             // Written last, so a half-copied file never counts as queued.
             File(dir, META).writeText(

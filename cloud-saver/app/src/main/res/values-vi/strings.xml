@@ -67,4 +67,14 @@
     <string name="sort_size_smallest">Kích thước, nhỏ nhất trước</string>
     <string name="sort_type">Loại tệp</string>
     <string name="created_on">Tạo %1$s</string>
+    <string name="choose_photos">Tải ảnh lên</string>
+    <string name="choose">Chọn ảnh</string>
+    <string name="to_photos">iCloud Photos (ứng dụng Ảnh trên iPhone)</string>
+    <string name="remove_location">Xóa vị trí GPS khỏi ảnh</string>
+    <string name="remove_location_hint">Chỉ bản tải lên bị thay đổi, ảnh gốc trên máy giữ nguyên. Ảnh nào không chắc đã sạch sẽ không được tải lên.</string>
+    <string name="location_failed">Số ảnh không tải lên vì không xóa được vị trí: %1$d. Thường gặp ở ảnh HEIC. Nếu vẫn muốn tải, hãy tắt “Xóa vị trí GPS khỏi ảnh”.</string>
+    <string name="uploaded_photo">Đã lưu vào iCloud Photos</string>
+    <string name="queued_photos">Đã đưa vào hàng đợi iCloud Photos: %1$d</string>
+    <string name="share_photos_label">Lưu vào iCloud Photos</string>
+    <string name="close">Đóng</string>
 </resources>

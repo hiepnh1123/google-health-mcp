@@ -1,7 +1,6 @@
 package dev.cloudsaver.app
 
 import android.content.Context
-import android.util.Log
 import dev.cloudsaver.core.DriveItem
 import dev.cloudsaver.core.ICloudDrive
 import dev.cloudsaver.core.ICloudException
@@ -80,7 +79,7 @@ class DriveIndex(context: Context) {
             }
             complete = entries
         } catch (e: Exception) {
-            Log.w(TAG, "Ignoring a damaged index", e)
+            logFailure(TAG, "Ignoring a damaged index", e)
             file.delete()
         }
     }
@@ -129,10 +128,10 @@ class DriveIndex(context: Context) {
             } catch (e: SignInRequiredException) {
                 throw e
             } catch (e: ICloudException) {
-                Log.w(TAG, "Skipping a folder", e)
+                logFailure(TAG, "Skipping a folder", e)
                 return null
             } catch (e: IOException) {
-                Log.w(TAG, "Folder failed, attempt $attempt", e)
+                logFailure(TAG, "Folder failed, attempt $attempt", e)
             }
         }
         return null

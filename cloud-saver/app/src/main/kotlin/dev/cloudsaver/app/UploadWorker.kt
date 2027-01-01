@@ -9,7 +9,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -35,36 +34,41 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             setForeground(foregroundInfo(item.name, notificationId))
         } catch (e: IllegalStateException) {
             // Not allowed when started from the background; the upload still runs.
-            Log.i(TAG, "Uploading without a foreground service", e)
+            logFailure(TAG, "Uploading without a foreground service", e)
         }
         return try {
             // Interruptible, so cancelling the work aborts the transfer as well.
             runInterruptible(Dispatchers.IO) {
                 var shown = -1
                 val session = app.drive.openSession()
-                app.drive.upload(session, item.folderId, item.file, item.name, item.mimeType, item.modifiedAt) { sent, total ->
+                val onProgress = { sent: Long, total: Long ->
                     val percent = if (total == 0L) 100 else (sent * 100 / total).toInt()
                     if (percent != shown) {
                         shown = percent
                         setProgressAsync(workDataOf(PERCENT to percent))
                     }
                 }
+                if (item.toPhotos) {
+                    app.drive.uploadPhoto(session, item.file, item.name, item.modifiedAt, onProgress)
+                } else {
+                    app.drive.upload(session, item.folderId, item.file, item.name, item.mimeType, item.modifiedAt, onProgress)
+                }
             }
             item.delete()
-            notify(notificationId, item.name, app.getString(R.string.uploaded), MainActivity::class.java)
-            Result.success(workDataOf(NAME to item.name))
+            notify(notificationId, item.name, app.getString(if (item.toPhotos) R.string.uploaded_photo else R.string.uploaded), MainActivity::class.java)
+            Result.success(workDataOf(NAME to item.name, TO_PHOTOS to item.toPhotos))
         } catch (e: CancellationException) {
             throw e
         } catch (e: SignInRequiredException) {
-            Log.w(TAG, "Sign-in required", e)
+            logFailure(TAG, "Sign-in required", e)
             notify(SIGN_IN_NOTIFICATION, app.getString(R.string.needs_sign_in), item.name, SignInActivity::class.java)
             Result.failure(workDataOf(NEEDS_SIGN_IN to true))
         } catch (e: IOException) {
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Will retry", e)
+            logFailure(TAG, "Will retry", e)
             if (runAttemptCount < MAX_RETRIES) Result.retry() else failed(item, notificationId, e)
         } catch (e: Exception) {
-            Log.e(TAG, "Upload failed", e)
+            logFailure(TAG, "Upload failed", e)
             failed(item, notificationId, e)
         }
     }
@@ -76,7 +80,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     }
 
     private fun foregroundInfo(name: String, id: Int): ForegroundInfo {
-        val notification = builder(name, app.getString(R.string.share_label), MainActivity::class.java)
+        val notification = builder(name, app.getString(R.string.channel), MainActivity::class.java)
             .setOngoing(true)
             .setProgress(0, 0, true)
             .build()
@@ -95,6 +99,14 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             .setContentText(text)
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setAutoCancel(true)
+            // A locked phone shows that there is an upload, not the name of the file.
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(
+                NotificationCompat.Builder(app, App.CHANNEL)
+                    .setSmallIcon(R.drawable.ic_cloud_up)
+                    .setContentTitle(app.getString(R.string.channel))
+                    .build(),
+            )
             .setContentIntent(
                 PendingIntent.getActivity(app, 0, Intent(app, target), PendingIntent.FLAG_IMMUTABLE),
             )
@@ -109,6 +121,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     companion object {
         const val ID = "id"
         const val NAME = "name"
+        const val TO_PHOTOS = "toPhotos"
         const val PERCENT = "percent"
         const val ERROR = "error"
         const val NEEDS_SIGN_IN = "needsSignIn"
