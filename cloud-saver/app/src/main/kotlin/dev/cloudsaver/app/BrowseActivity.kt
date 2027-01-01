@@ -26,6 +26,8 @@ import dev.cloudsaver.app.databinding.ItemDriveBinding
 import dev.cloudsaver.core.DriveItem
 import dev.cloudsaver.core.ICloudException
 import dev.cloudsaver.core.SignInRequiredException
+import dev.cloudsaver.core.SortOrder
+import dev.cloudsaver.core.parseDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,7 +38,6 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
-import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -46,6 +47,7 @@ class BrowseActivity : AppCompatActivity() {
     private lateinit var views: ActivityBrowseBinding
     private val path = ArrayDeque(listOf(DriveItem.ROOT))
     private val adapter = Items()
+    private var contents = emptyList<DriveItem>()
     private var loading: Job? = null
     private lateinit var searchItem: MenuItem
     private lateinit var searchBox: SearchView
@@ -89,6 +91,7 @@ class BrowseActivity : AppCompatActivity() {
         views.toolbar.menu.add(R.string.reload).setOnMenuItemClickListener { reload(); true }
         views.retry.setOnClickListener { reload() }
         addSearch()
+        addSort()
         onBackPressedDispatcher.addCallback(this) {
             if (searchItem.isActionViewExpanded) {
                 searchItem.collapseActionView()
@@ -136,6 +139,43 @@ class BrowseActivity : AppCompatActivity() {
         })
     }
 
+    private fun addSort() {
+        val labels = mapOf(
+            SortOrder.NAME_ASC to R.string.sort_name_asc,
+            SortOrder.NAME_DESC to R.string.sort_name_desc,
+            SortOrder.MODIFIED_NEWEST to R.string.sort_modified_newest,
+            SortOrder.MODIFIED_OLDEST to R.string.sort_modified_oldest,
+            SortOrder.CREATED_NEWEST to R.string.sort_created_newest,
+            SortOrder.CREATED_OLDEST to R.string.sort_created_oldest,
+            SortOrder.SIZE_LARGEST to R.string.sort_size_largest,
+            SortOrder.SIZE_SMALLEST to R.string.sort_size_smallest,
+            SortOrder.TYPE to R.string.sort_type,
+        )
+        val orders = labels.keys.toList()
+        val item = views.toolbar.menu.add(R.string.sort)
+        item.setIcon(R.drawable.ic_sort)
+        item.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        item.setOnMenuItemClickListener {
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.sort)
+                .setSingleChoiceItems(
+                    labels.values.map(::getString).toTypedArray(),
+                    orders.indexOf(app.sortOrder),
+                ) { dialog, index ->
+                    app.sortOrder = orders[index]
+                    dialog.dismiss()
+                    if (searchItem.isActionViewExpanded) showResults() else showFolder()
+                    views.list.scrollToPosition(0)
+                }
+                .setNegativeButton(R.string.cancel, null)
+                .show()
+            true
+        }
+    }
+
+    /** Shows the loaded folder in the chosen order, without asking iCloud again. */
+    private fun showFolder() = adapter.show(app.sortOrder.sort(contents) { it }.map { Shown(it, null) })
+
     private fun reload() = if (searchItem.isActionViewExpanded) startSearch(force = true) else load()
 
     private fun startSearch(force: Boolean) {
@@ -176,7 +216,9 @@ class BrowseActivity : AppCompatActivity() {
         searching?.cancel()
         searching = lifecycleScope.launch {
             val index = app.index
-            val results = withContext(Dispatchers.Default) { index.search(query) }
+            // By name, the closest match is more useful first than the alphabet.
+            val order = app.sortOrder.takeIf { it != SortOrder.NAME_ASC }
+            val results = withContext(Dispatchers.Default) { index.search(query, order) }
             val scan = scanning?.isActive == true
             views.searchStatus.text = when {
                 scan -> getString(R.string.scanning, index.count)
@@ -195,13 +237,15 @@ class BrowseActivity : AppCompatActivity() {
         views.toolbar.title = folder.name
         views.message.isVisible = false
         views.loading.isVisible = true
-        adapter.show(emptyList())
+        contents = emptyList()
+        showFolder()
         // Only the latest folder may fill the list, however slowly an earlier one answers.
         loading?.cancel()
         loading = lifecycleScope.launch {
             try {
                 val items = runInterruptible(Dispatchers.IO) { app.drive.run { list(openSession(), folder) } }
-                adapter.show(items.map { Shown(it, null) })
+                contents = items
+                showFolder()
                 views.loading.isVisible = false
                 if (items.isEmpty()) showMessage(getString(R.string.empty_folder))
             } catch (e: CancellationException) {
@@ -333,13 +377,20 @@ class BrowseActivity : AppCompatActivity() {
     }
 
     private fun details(item: DriveItem): String {
-        if (item.isFolder) return getString(R.string.folder)
+        val date = date(item)
+        if (item.isFolder) return listOfNotNull(getString(R.string.folder), date).joinToString(" · ")
         val size = if (item.size >= 0) Formatter.formatShortFileSize(this, item.size) else null
-        val date = runCatching {
-            OffsetDateTime.parse(item.modifiedAt).atZoneSameInstant(ZoneId.systemDefault())
-                .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
-        }.getOrNull()
         return listOfNotNull(size, date).joinToString(" · ")
+    }
+
+    /** The date the list is sorted by, or else when the item last changed. */
+    private fun date(item: DriveItem): String? {
+        val byCreation = app.sortOrder == SortOrder.CREATED_NEWEST || app.sortOrder == SortOrder.CREATED_OLDEST
+        val created = byCreation || item.isFolder
+        val text = parseDate(if (created) item.createdAt else item.modifiedAt)
+            ?.atZone(ZoneId.systemDefault())
+            ?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) ?: return null
+        return if (created) getString(R.string.created_on, text) else text
     }
 
     /** A row: an item, plus the folders leading to it when it is a search result. */
@@ -348,10 +399,14 @@ class BrowseActivity : AppCompatActivity() {
     private inner class Items : RecyclerView.Adapter<Row>() {
         private var items = emptyList<Shown>()
 
+        private var order: SortOrder? = null
+
         @android.annotation.SuppressLint("NotifyDataSetChanged")
         fun show(new: List<Shown>) {
             // Redrawing under a finger would lose the tap, so skip it when nothing changed.
-            if (new == items) return
+            // The order also decides which date a row shows.
+            if (new == items && order == app.sortOrder) return
+            order = app.sortOrder
             items = new
             notifyDataSetChanged()
         }
@@ -365,7 +420,10 @@ class BrowseActivity : AppCompatActivity() {
             val item = shown.item
             holder.views.run {
                 name.text = item.name
-                details.text = shown.folders?.joinToString(" / ") { it.name } ?: details(item)
+                details.text = listOfNotNull(
+                    shown.folders?.joinToString(" / ") { it.name },
+                    details(item).takeIf { shown.folders == null || app.sortOrder != SortOrder.NAME_ASC },
+                ).joinToString(" · ")
                 icon.setImageResource(if (item.isFolder) R.drawable.ic_folder else R.drawable.ic_file)
                 root.setOnClickListener { open(shown) }
                 more.isVisible = !item.isFolder

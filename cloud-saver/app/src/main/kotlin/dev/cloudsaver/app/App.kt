@@ -12,6 +12,7 @@ import androidx.core.content.edit
 import dev.cloudsaver.core.CookieStore
 import dev.cloudsaver.core.Folder
 import dev.cloudsaver.core.ICloudDrive
+import dev.cloudsaver.core.SortOrder
 
 class App : Application() {
     @VisibleForTesting var setupUrl = "https://setup.icloud.com/setup/ws/1"
@@ -42,6 +43,11 @@ class App : Application() {
             putString("folderId", value.folderId)
             putString("folderPath", value.path)
         }
+
+    var sortOrder: SortOrder
+        get() = prefs().getString("sort", null)
+            ?.let { saved -> SortOrder.entries.find { it.name == saved } } ?: SortOrder.NAME_ASC
+        set(value) = prefs().edit { putString("sort", value.name) }
 
     /** Forgets everything tied to the account; queued files are left to the user. */
     fun signOut() {

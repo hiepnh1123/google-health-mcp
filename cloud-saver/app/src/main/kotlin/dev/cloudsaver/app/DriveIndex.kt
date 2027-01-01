@@ -7,6 +7,7 @@ import dev.cloudsaver.core.ICloudDrive
 import dev.cloudsaver.core.ICloudException
 import dev.cloudsaver.core.Session
 import dev.cloudsaver.core.SignInRequiredException
+import dev.cloudsaver.core.SortOrder
 import dev.cloudsaver.core.searchKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -50,13 +51,19 @@ class DriveIndex(context: Context) {
     val count get() = (complete ?: partial).size
     val isFresh get() = complete != null && System.currentTimeMillis() - finishedAt in 0..FRESH_MILLIS
 
-    /** Entries whose name contains every word of [query]; names that start with it come first. */
-    fun search(query: String): List<Entry> {
+    /**
+     * Entries whose name contains every word of [query], in the given [order]. Without one,
+     * names that start with the query come first.
+     */
+    fun search(query: String, order: SortOrder? = null): List<Entry> {
         val words = searchKey(query).split(' ').filter { it.isNotEmpty() }
         if (words.isEmpty()) return emptyList()
         return (complete ?: partial)
             .filter { entry -> words.all { it in entry.key } }
-            .sortedWith(compareBy({ !it.key.startsWith(words[0]) }, { it.key }))
+            .let { found ->
+                order?.sort(found) { it.item }
+                    ?: found.sortedWith(compareBy({ !it.key.startsWith(words[0]) }, { it.key }))
+            }
             .take(MAX_RESULTS)
     }
 
@@ -154,12 +161,14 @@ class DriveIndex(context: Context) {
         .put("name", item.name).put("folder", item.isFolder)
         .put("driveId", item.driveId).put("documentId", item.documentId).put("zone", item.zone)
         .put("etag", item.etag).put("size", item.size).put("modifiedAt", item.modifiedAt)
+        .put("createdAt", item.createdAt)
         .put("shareId", item.shareId).put("owner", item.owner)
 
     private fun fromJson(json: JSONObject) = DriveItem(
         json.getString("name"), json.getBoolean("folder"),
         json.getString("driveId"), json.getString("documentId"), json.getString("zone"),
         json.getString("etag"), json.getLong("size"), json.getString("modifiedAt"),
+        json.optString("createdAt"),
         json.optString("shareId").ifEmpty { null }, json.optString("owner").ifEmpty { null },
     )
 

@@ -64,6 +64,8 @@ data class DriveItem(
     val size: Long = -1,
     /** ISO 8601, empty when iCloud gives none. */
     val modifiedAt: String = "",
+    /** Like [modifiedAt]; the only date iCloud gives for folders. */
+    val createdAt: String = "",
     /** JSON needed to list a folder that is shared. */
     val shareId: String? = null,
     /** Set when the file lives in someone else's shared folder. */
@@ -145,7 +147,7 @@ class ICloudDrive(
         return (0 until items.length()).map(items::getJSONObject)
             .filter { it.optString("type") in setOf("FILE", "FOLDER", "APP_LIBRARY") }
             .map(::toItem)
-            .sortedWith(compareBy({ !it.isFolder }, { it.name.lowercase() }))
+            .let { found -> SortOrder.NAME_ASC.sort(found) { it } }
     }
 
     private fun toItem(json: JSONObject): DriveItem {
@@ -163,6 +165,7 @@ class ICloudDrive(
             etag = json.optString("etag"),
             size = json.optLong("size", -1),
             modifiedAt = json.optString("dateModified"),
+            createdAt = json.optString("dateCreated"),
             shareId = shareId?.toString(),
             owner = json.optJSONObject("owner")?.optString("ownerRecordName")
                 ?.takeIf { it.isNotEmpty() && shared && inSharedFolder },

@@ -12,6 +12,7 @@ App Android lưu tệp thẳng vào iCloud Drive và mở tệp có sẵn trên 
 3. Ở app bất kỳ: **Chia sẻ → Lưu vào iCloud Drive**. Hoặc bấm **Chọn tệp để tải lên** trong app.
 4. **Xem tệp trên iCloud Drive**: chạm vào tệp để mở; nút ⋮ để lưu về máy hoặc chia sẻ.
 5. **Tìm nhanh**: nút 🔍 trong màn hình xem tệp; gõ một phần tên, không cần dấu.
+6. **Sắp xếp** theo tên, ngày cập nhật, ngày tạo, kích thước hoặc loại tệp; app nhớ lựa chọn. Thư mục luôn đứng trước.
 
 Mất mạng thì tệp nằm trong hàng đợi và tự tải lên sau. Trùng tên thì không ghi đè.
 
@@ -23,6 +24,7 @@ Mất mạng thì tệp nằm trong hàng đợi và tự tải lên sau. Trùng
 | Phiên hết hạn / Session expiry | Khi Apple yêu cầu, app báo để đăng nhập lại; tệp đang chờ được giữ nguyên. |
 | Advanced Data Protection | Phải bật “Truy cập dữ liệu iCloud trên web” và duyệt trên thiết bị Apple; quyền này ngắn hạn nên phải duyệt lại thường xuyên. |
 | Không đồng bộ / No sync | Tệp mở ra là bản sao chỉ đọc; sửa xong phải lưu lại lên iCloud, thành tệp mới. |
+| Sắp xếp thư mục / Sorting folders | iCloud chỉ cho biết ngày tạo của thư mục; xếp theo tiêu chí khác thì thư mục xếp theo tên. |
 | Tìm kiếm / Search | Chỉ tìm theo tên, không tìm trong nội dung. Lần đầu app phải quét hết các thư mục. |
 | Pages, Numbers, Keynote | Android thường không có ứng dụng mở được; tài liệu dạng gói được tải về dưới dạng .zip. |
 | Thư mục được chia sẻ / Shared folders | Xem được, nhưng không chọn làm nơi lưu được. |

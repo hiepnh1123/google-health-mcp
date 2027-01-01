@@ -56,4 +56,15 @@
     <string name="searched_partly">Searching %1$d items; %2$d folders could not be read</string>
     <string name="no_results">Nothing found</string>
     <string name="gone">This item has been moved or deleted</string>
+    <string name="sort">Sort by</string>
+    <string name="sort_name_asc">Name, A to Z</string>
+    <string name="sort_name_desc">Name, Z to A</string>
+    <string name="sort_modified_newest">Date modified, newest first</string>
+    <string name="sort_modified_oldest">Date modified, oldest first</string>
+    <string name="sort_created_newest">Date created, newest first</string>
+    <string name="sort_created_oldest">Date created, oldest first</string>
+    <string name="sort_size_largest">Size, largest first</string>
+    <string name="sort_size_smallest">Size, smallest first</string>
+    <string name="sort_type">File type</string>
+    <string name="created_on">Created %1$s</string>
 </resources>

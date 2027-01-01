@@ -56,4 +56,15 @@
     <string name="searched_partly">Tìm trong %1$d mục; %2$d thư mục không đọc được</string>
     <string name="no_results">Không tìm thấy</string>
     <string name="gone">Mục này đã bị chuyển hoặc xóa</string>
+    <string name="sort">Sắp xếp theo</string>
+    <string name="sort_name_asc">Tên, A → Z</string>
+    <string name="sort_name_desc">Tên, Z → A</string>
+    <string name="sort_modified_newest">Ngày cập nhật, mới nhất trước</string>
+    <string name="sort_modified_oldest">Ngày cập nhật, cũ nhất trước</string>
+    <string name="sort_created_newest">Ngày tạo, mới nhất trước</string>
+    <string name="sort_created_oldest">Ngày tạo, cũ nhất trước</string>
+    <string name="sort_size_largest">Kích thước, lớn nhất trước</string>
+    <string name="sort_size_smallest">Kích thước, nhỏ nhất trước</string>
+    <string name="sort_type">Loại tệp</string>
+    <string name="created_on">Tạo %1$s</string>
 </resources>

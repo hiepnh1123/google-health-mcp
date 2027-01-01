@@ -1,17 +1,21 @@
 package dev.cloudsaver.app
 
+import android.annotation.SuppressLint
 import android.app.Application
 import android.content.Intent
 import android.os.Looper
 import android.view.View
 import android.widget.TextView
 import android.webkit.CookieManager
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.view.menu.MenuBuilder
 import androidx.appcompat.widget.SearchView
 import androidx.core.content.FileProvider
 import androidx.core.view.children
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ApplicationProvider
 import com.google.android.material.appbar.MaterialToolbar
+import dev.cloudsaver.core.SortOrder
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -27,10 +31,12 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowToast
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
+@SuppressLint("RestrictedApi")
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "vi-w400dp-h800dp-xhdpi")
 class BrowseTest {
@@ -162,6 +168,38 @@ class BrowseTest {
         activity.tap(0)
         waitUntil { activity.rowText(R.id.name) == "Hợp đồng.txt" }
         assertEquals("Công việc", activity.findViewById<MaterialToolbar>(R.id.toolbar).title)
+    }
+
+    @Test fun `chosen order applies to folders and search, and is remembered`() {
+        fun file(name: String, modified: Int, created: Int) = """{"type":"FILE","zone":"com.apple.CloudDocs",
+            "drivewsid":"FILE::z::$name","docwsid":"$name","name":"$name","extension":"txt","size":5,
+            "dateModified":"2026-01-0${modified}T12:00:00Z","dateCreated":"2025-01-0${created}T12:00:00Z"}"""
+        workFolder = """[{"items":[${file("x1", 1, 3)},${file("x2", 3, 1)},${file("x3", 2, 2)}]}]"""
+        val activity = browse()
+        waitUntil { activity.list().childCount == 2 }
+        activity.tap(0)
+        waitUntil { activity.rowText(R.id.name) == "x1.txt" }
+        val requests = server.requestCount
+
+        activity.sortBy(R.string.sort_modified_newest)
+        waitUntil { activity.rowText(R.id.name) == "x2.txt" }
+        activity.sortBy(R.string.sort_created_newest)
+        waitUntil { activity.rowText(R.id.name) == "x1.txt" }
+        assertTrue(activity.rowText(R.id.details)!!.contains("Tạo 3 thg 1, 2025"))
+        assertEquals("sorting needs no network", requests, server.requestCount)
+
+        activity.sortBy(R.string.sort_modified_newest)
+        activity.search("x")
+        waitUntil { activity.rowText(R.id.name) == "x2.txt" }
+        assertEquals(SortOrder.MODIFIED_NEWEST, app.sortOrder)
+    }
+
+    private fun BrowseActivity.sortBy(label: Int) {
+        val menu = findViewById<MaterialToolbar>(R.id.toolbar).menu as MenuBuilder
+        menu.performItemAction(menu.children.first { it.title == getString(R.string.sort) }, 0)
+        val choices = (ShadowDialog.getLatestDialog() as AlertDialog).listView
+        val row = (0 until choices.count).first { choices.getItemAtPosition(it) == getString(label) }
+        choices.performItemClick(null, row, row.toLong())
     }
 
     @Test fun `expired session opens sign-in`() {
