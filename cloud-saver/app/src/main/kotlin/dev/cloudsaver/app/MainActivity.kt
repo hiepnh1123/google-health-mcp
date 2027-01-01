@@ -48,6 +48,7 @@ class MainActivity : AppCompatActivity() {
         signOut = views.toolbar.menu.add(R.string.sign_out)
         signOut.setOnMenuItemClickListener { confirmSignOut(); true }
         views.signIn.setOnClickListener { openSignIn() }
+        views.browse.setOnClickListener { startActivity(Intent(this, BrowseActivity::class.java)) }
         views.changeFolder.setOnClickListener {
             FolderPicker(this, ::openSignIn) {
                 app.destination = it

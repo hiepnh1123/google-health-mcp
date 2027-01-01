@@ -4,6 +4,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -14,6 +15,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.IOException
 import java.util.Collections
 
 class ICloudDriveTest {
@@ -41,13 +43,13 @@ class ICloudDriveTest {
                         "/setup/validate" ->
                             """{"dsInfo":{"dsid":"42"},"webservices":{"drivews":{"url":"$base/drive"},"docws":{"url":"$base/doc"}}}"""
                         "/drive/retrieveItemDetailsInFolders" -> """[{"items":[
-                            {"type":"FOLDER","zone":"com.apple.CloudDocs","drivewsid":"d2","docwsid":"w2","name":"Work"},
-                            {"type":"FILE","zone":"com.apple.CloudDocs","drivewsid":"d3","docwsid":"w3","name":"a"},
-                            {"type":"APP_LIBRARY","zone":"com.apple.Pages","drivewsid":"d4","docwsid":"w4","name":"Pages"},
-                            {"type":"FOLDER","zone":"com.apple.CloudDocs","drivewsid":"d5","docwsid":"w5","name":"Theirs","shareID":{}},
-                            {"type":"FOLDER","zone":"com.apple.CloudDocs","drivewsid":"d1","docwsid":"w1","name":"android"}]}]"""
+                            {"type":"FOLDER","zone":"com.apple.CloudDocs","drivewsid":"FOLDER::com.apple.CloudDocs::d2","docwsid":"w2","name":"Work"},
+                            {"type":"FILE","zone":"com.apple.CloudDocs","drivewsid":"FOLDER::com.apple.CloudDocs::d3","docwsid":"w3","name":"a"},
+                            {"type":"APP_LIBRARY","zone":"com.apple.Pages","drivewsid":"FOLDER::com.apple.CloudDocs::d4","docwsid":"w4","name":"Pages"},
+                            {"type":"FOLDER","zone":"com.apple.CloudDocs","drivewsid":"FOLDER::com.apple.CloudDocs::d5","docwsid":"w5","name":"Theirs","shareID":{}},
+                            {"type":"FOLDER","zone":"com.apple.CloudDocs","drivewsid":"FOLDER::com.apple.CloudDocs::d1","docwsid":"w1","name":"android"}]}]"""
                         "/drive/createFolders" ->
-                            """{"folders":[{"status":"OK","drivewsid":"d9","docwsid":"w9","name":"New"}]}"""
+                            """{"folders":[{"status":"OK","drivewsid":"FOLDER::com.apple.CloudDocs::d9","docwsid":"w9","name":"New"}]}"""
                         "/doc/ws/com.apple.CloudDocs/upload/web" -> """[{"document_id":"DOC","url":"$base/content?k=1"}]"""
                         "/content" ->
                             """{"singleFile":{"fileChecksum":"fc","wrappingKey":"wk","referenceChecksum":"rc","size":5,"receipt":"r"}}"""
@@ -126,8 +128,68 @@ class ICloudDriveTest {
         assertEquals(listOf("android", "Work"), drive.listFolders(drive.openSession(), Folder.ROOT).map { it.name })
     }
 
+    @Test fun `browsing shows files with extensions, app folders and shares`() {
+        overrides["/drive/retrieveItemDetailsInFolders"] = MockResponse().setBody("""[{"items":[
+            {"type":"FILE","zone":"com.apple.CloudDocs","drivewsid":"FILE::z::1","docwsid":"1","name":"b","extension":"pdf","size":9,"etag":"e"},
+            {"type":"APP_LIBRARY","zone":"com.apple.Pages","drivewsid":"FOLDER::com.apple.Pages::documents","docwsid":"documents","name":"Pages"},
+            {"type":"FILE","zone":"com.apple.CloudDocs","drivewsid":"FILE_IN_SHARED_FOLDER::z::2","docwsid":"2","name":"a",
+             "shareID":{"shareName":"s"},"owner":{"ownerRecordName":"_own"}}]}]""")
+        val items = drive.list(drive.openSession(), DriveItem.ROOT.copy(shareId = """{"shareName":"s"}"""))
+        assertEquals(listOf("Pages", "a", "b.pdf"), items.map { it.name })
+        assertTrue(items[0].isFolder)
+        assertEquals("unknown is not empty", -1, items[1].size)
+        assertEquals("_own", items[1].owner)
+        assertEquals(null, items[2].owner)
+        assertTrue(requests.last().second.contains("\"shareID\":{\"shareName\":\"s\"}"))
+    }
+
+    @Test fun `a folder that cannot be opened is not shown as empty`() {
+        overrides["/drive/retrieveItemDetailsInFolders"] = MockResponse().setBody("""[{"status":"ID_INVALID"}]""")
+        assertThrows(ICloudException::class.java) { drive.list(drive.openSession(), DriveItem.ROOT) }
+    }
+
+    private val remote = DriveItem("a.txt", false, "FILE::z::D", "D", "com.apple.CloudDocs", size = 7)
+
+    private fun offer(kind: String, owner: String = "") {
+        overrides["/doc/ws/com.apple.CloudDocs/download/by_id$owner"] =
+            MockResponse().setBody("""{"$kind":{"url":"${server.url("/blob?sig=1")}"}}""")
+    }
+
+    @Test fun `downloads a file`() {
+        offer("data_token")
+        overrides["/blob"] = MockResponse().setBody("content")
+        val target = tmp.root.resolve("out")
+        var last = 0L to 0L
+        assertFalse(drive.download(drive.openSession(), remote, target) { a, b -> last = a to b })
+        assertEquals("content", target.readText())
+        assertEquals(7L to 7L, last)
+        assertEquals("D", requests[1].first.requestUrl!!.queryParameter("document_id"))
+        assertEquals("/blob?sig=1", requests[2].first.path)
+    }
+
+    @Test fun `downloads packages and shared files`() {
+        offer("package_token", "/_own")
+        overrides["/blob"] = MockResponse().setBody("zip")
+        assertTrue(drive.download(drive.openSession(), remote.copy(owner = "_own"), tmp.root.resolve("out")))
+    }
+
+    @Test fun `interrupted download leaves nothing behind`() {
+        offer("data_token")
+        overrides["/blob"] = MockResponse().setBody("content").setHeader("Content-Length", 100)
+            .setSocketPolicy(SocketPolicy.DISCONNECT_AT_END)
+        assertThrows(IOException::class.java) { drive.download(drive.openSession(), remote, tmp.root.resolve("out")) }
+        assertEquals(0, tmp.root.list()!!.size)
+    }
+
+    @Test fun `empty file needs no download`() {
+        val target = tmp.root.resolve("out")
+        drive.download(drive.openSession(), remote.copy(size = 0), target)
+        assertEquals(0, target.length())
+        assertEquals(1, requests.size)
+    }
+
     @Test fun `creates folder`() {
-        assertEquals(Folder("d9", "w9", "New"), drive.createFolder(drive.openSession(), Folder.ROOT, "New"))
+        assertEquals(Folder("FOLDER::com.apple.CloudDocs::d9", "w9", "New"), drive.createFolder(drive.openSession(), Folder.ROOT, "New"))
     }
 
     @Test fun `file names are made safe`() {

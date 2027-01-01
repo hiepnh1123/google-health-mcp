@@ -1,5 +1,6 @@
 package dev.cloudsaver.core
 
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -8,6 +9,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import okio.BufferedSink
 import okio.source
 import org.json.JSONArray
@@ -44,6 +46,29 @@ data class Folder(
 ) {
     companion object {
         val ROOT = Folder("FOLDER::$ZONE::root", "root", "iCloud Drive")
+    }
+}
+
+/** A file or folder as shown in iCloud Drive. */
+data class DriveItem(
+    val name: String,
+    val isFolder: Boolean,
+    val driveId: String,
+    val documentId: String,
+    val zone: String,
+    /** Changes whenever the content does. */
+    val etag: String = "",
+    /** In bytes, -1 when iCloud gives none. */
+    val size: Long = -1,
+    /** ISO 8601, empty when iCloud gives none. */
+    val modifiedAt: String = "",
+    /** JSON needed to list a folder that is shared. */
+    val shareId: String? = null,
+    /** Set when the file lives in someone else's shared folder. */
+    val owner: String? = null,
+) {
+    companion object {
+        val ROOT = DriveItem(Folder.ROOT.name, true, Folder.ROOT.driveId, Folder.ROOT.documentId, ZONE)
     }
 }
 
@@ -103,17 +128,100 @@ class ICloudDrive(
         return Session(service("drivews"), service("docws"), dsid)
     }
 
-    /** Sub-folders of [parent], by name. App libraries and folders shared by others are left out. */
-    fun listFolders(session: Session, parent: Folder): List<Folder> {
-        val query = JSONArray().put(
-            JSONObject().put("drivewsid", parent.driveId).put("partialData", false),
-        )
-        val body = post("${session.driveUrl}/retrieveItemDetailsInFolders", session, query.toString())
-        val items = JSONArray(body).getJSONObject(0).optJSONArray("items") ?: JSONArray()
+    /** Everything in [folder]: folders first, then files, by name. */
+    fun list(session: Session, folder: DriveItem): List<DriveItem> {
+        val query = JSONObject().put("drivewsid", folder.driveId).put("partialData", false)
+        folder.shareId?.let { query.put("shareID", JSONObject(it)) }
+        val body = post("${session.driveUrl}/retrieveItemDetailsInFolders", session, JSONArray().put(query).toString())
+        val details = JSONArray(body).getJSONObject(0)
+        val items = details.optJSONArray("items")
+        if (items == null) {
+            val status = details.optString("status", "OK")
+            if (status != "OK") throw ICloudException("iCloud could not open the folder ($status)")
+            return emptyList()
+        }
         return (0 until items.length()).map(items::getJSONObject)
-            .filter { it.optString("type") == "FOLDER" && it.optString("zone") == ZONE && !it.has("shareID") }
-            .map { Folder(it.getString("drivewsid"), it.getString("docwsid"), it.getString("name")) }
-            .sortedBy { it.name.lowercase() }
+            .filter { it.optString("type") in setOf("FILE", "FOLDER", "APP_LIBRARY") }
+            .map(::toItem)
+            .sortedWith(compareBy({ !it.isFolder }, { it.name.lowercase() }))
+    }
+
+    private fun toItem(json: JSONObject): DriveItem {
+        val driveId = json.getString("drivewsid")
+        val extension = json.optString("extension")
+        val shareId = json.optJSONObject("shareID")
+        val shared = shareId != null || json.has("share")
+        val inSharedFolder = driveId.substringBefore("::") in setOf("FILE_IN_SHARED_FOLDER", "FOLDER_IN_SHARED_FOLDER")
+        return DriveItem(
+            name = json.optString("name", driveId) + if (extension.isEmpty()) "" else ".$extension",
+            isFolder = json.getString("type") != "FILE",
+            driveId = driveId,
+            documentId = json.optString("docwsid"),
+            zone = json.optString("zone", ZONE),
+            etag = json.optString("etag"),
+            size = json.optLong("size", -1),
+            modifiedAt = json.optString("dateModified"),
+            shareId = shareId?.toString(),
+            owner = json.optJSONObject("owner")?.optString("ownerRecordName")
+                ?.takeIf { it.isNotEmpty() && shared && inSharedFolder },
+        )
+    }
+
+    /** Folders in [parent] that can be uploaded to: no app libraries, nothing shared. */
+    fun listFolders(session: Session, parent: Folder): List<Folder> =
+        list(session, DriveItem(parent.name, true, parent.driveId, parent.documentId, ZONE))
+            .filter { it.isFolder && it.zone == ZONE && it.shareId == null && it.driveId.startsWith("FOLDER::") }
+            .map { Folder(it.driveId, it.documentId, it.name) }
+
+    /**
+     * Downloads [item] into [target], which appears only once it is complete.
+     *
+     * Returns true when the document is a package (a folder Apple shows as one file);
+     * iCloud delivers those as a zip archive.
+     */
+    fun download(
+        session: Session,
+        item: DriveItem,
+        target: File,
+        onProgress: (received: Long, total: Long) -> Unit = { _, _ -> },
+    ): Boolean {
+        // iCloud answers 400 for empty files.
+        if (item.size == 0L) {
+            target.writeBytes(ByteArray(0))
+            return false
+        }
+        val address = session.documentUrl.toHttpUrl().newBuilder()
+            .addPathSegments("ws").addPathSegment(item.zone).addPathSegments("download/by_id")
+        item.owner?.let(address::addPathSegment)
+        address.addQueryParameter("document_id", item.documentId)
+        val answer = JSONObject(send(Request.Builder().url(signed(address, session, null))))
+        fun link(kind: String) = answer.optJSONObject(kind)?.optString("url")?.ifEmpty { null }
+        val data = link("data_token")
+        val url = data ?: link("package_token") ?: throw ICloudException("iCloud gave no download link")
+
+        val part = File(target.path + ".part")
+        try {
+            execute(Request.Builder().url(url)) { response ->
+                val body = response.body ?: throw TemporaryICloudException("Empty answer from iCloud")
+                val total = body.contentLength().takeIf { it > 0 } ?: item.size
+                part.outputStream().use { output ->
+                    val input = body.byteStream()
+                    val buffer = ByteArray(64 * 1024)
+                    var received = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        output.write(buffer, 0, read)
+                        received += read
+                        onProgress(received, total)
+                    }
+                }
+            }
+            if (!part.renameTo(target)) throw IOException("Cannot save the file")
+        } finally {
+            part.delete()
+        }
+        return data == null
     }
 
     fun createFolder(session: Session, parent: Folder, name: String): Folder {
@@ -224,16 +332,22 @@ class ICloudDrive(
     }
 
     private fun post(url: String, session: Session?, json: String, token: String? = null): String {
-        val target = url.toHttpUrl().newBuilder()
-            .addQueryParameter("clientBuildNumber", "2534Project66")
+        val target = signed(url.toHttpUrl().newBuilder(), session, token)
+        return send(Request.Builder().url(target).post(json.toRequestBody(TEXT)))
+    }
+
+    private fun signed(target: HttpUrl.Builder, session: Session?, token: String?): HttpUrl {
+        target.addQueryParameter("clientBuildNumber", "2534Project66")
             .addQueryParameter("clientMasteringNumber", "2534B22")
             .addQueryParameter("clientId", clientId)
         session?.let { target.addQueryParameter("dsid", it.dsid) }
         token?.let { target.addQueryParameter("token", it) }
-        return send(Request.Builder().url(target.build()).post(json.toRequestBody(TEXT)))
+        return target.build()
     }
 
-    private fun send(request: Request.Builder): String {
+    private fun send(request: Request.Builder): String = execute(request) { it.body?.string().orEmpty() }
+
+    private fun <T> execute(request: Request.Builder, read: (Response) -> T): T {
         val call = http.newCall(
             request
                 .header("Origin", "https://www.icloud.com")
@@ -243,11 +357,10 @@ class ICloudDrive(
                 .build(),
         )
         call.execute().use { response ->
-            val body = response.body?.string().orEmpty()
             // Name the step without the query string, which carries account ids and tokens.
             val step = response.request.url.pathSegments.lastOrNull().orEmpty().take(40)
             when (response.code) {
-                in 200..299 -> return body
+                in 200..299 -> return read(response)
                 401, 403, 409, 421, 450 ->
                     throw SignInRequiredException("iCloud asked to sign in again (HTTP ${response.code})")
                 408, 429, in 500..599 ->

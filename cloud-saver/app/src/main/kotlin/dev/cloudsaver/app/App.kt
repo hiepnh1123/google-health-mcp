@@ -7,15 +7,20 @@ import android.content.Context
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import android.webkit.WebStorage
+import androidx.annotation.VisibleForTesting
 import androidx.core.content.edit
 import dev.cloudsaver.core.CookieStore
 import dev.cloudsaver.core.Folder
 import dev.cloudsaver.core.ICloudDrive
 
 class App : Application() {
+    @VisibleForTesting var setupUrl = "https://setup.icloud.com/setup/ws/1"
+
     /** Created on first use: it starts WebView, which is slow. */
-    val drive by lazy { ICloudDrive(WebViewCookies, WebSettings.getDefaultUserAgent(this)) }
+    val drive by lazy { ICloudDrive(WebViewCookies, WebSettings.getDefaultUserAgent(this), setupUrl) }
     val queue by lazy { UploadQueue(this) }
+
+    val downloads by lazy { Downloads(this) }
 
     override fun onCreate() {
         super.onCreate()
@@ -45,6 +50,7 @@ class App : Application() {
         }
         WebStorage.getInstance().deleteAllData()
         prefs().edit { clear() }
+        downloads.clear()
     }
 
     private fun prefs() = getSharedPreferences("settings", Context.MODE_PRIVATE)

@@ -37,4 +37,16 @@
     <string name="not_ready">iCloud Drive is not open yet: %1$s</string>
     <string name="sign_in_hint">Sign in and choose to trust this browser. This page closes by itself once iCloud Drive opens.</string>
     <string name="no_browser">No app can open this link</string>
+    <string name="browse">Browse iCloud Drive</string>
+    <string name="open">Open</string>
+    <string name="save_to_phone">Save to phone</string>
+    <string name="share">Share</string>
+    <string name="more_for">More options for %1$s</string>
+    <string name="folder">Folder</string>
+    <string name="empty_folder">This folder is empty</string>
+    <string name="downloading">Downloading</string>
+    <string name="load_failed">Could not load: %1$s</string>
+    <string name="no_viewer">No app on this phone can open this file. Save it to the phone or share it instead.</string>
+    <string name="saved_to_phone">Saved to phone</string>
+    <string name="back">Back</string>
 </resources>

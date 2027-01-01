@@ -1,7 +1,7 @@
 # Cloud Saver
 
-App Android lưu tệp thẳng vào iCloud Drive, để mở trên iPhone, iPad và Mac trong ứng dụng Tệp/Finder.
-*Android app that saves files straight to iCloud Drive, so they show up in Files/Finder on Apple devices.*
+App Android lưu tệp thẳng vào iCloud Drive và mở tệp có sẵn trên đó, dùng chung với iPhone, iPad và Mac.
+*Android app that saves files straight to iCloud Drive and opens the ones already there.*
 
 Độc lập với MCP server ở thư mục gốc. *Independent of the MCP server in the repository root.*
 
@@ -10,6 +10,7 @@ App Android lưu tệp thẳng vào iCloud Drive, để mở trên iPhone, iPad 
 1. Mở app, bấm **Đăng nhập iCloud**, đăng nhập trên trang của Apple và chọn tin cậy trình duyệt.
 2. Chọn thư mục đích (mặc định là gốc iCloud Drive).
 3. Ở app bất kỳ: **Chia sẻ → Lưu vào iCloud Drive**. Hoặc bấm **Chọn tệp để tải lên** trong app.
+4. **Xem tệp trên iCloud Drive**: chạm vào tệp để mở; nút ⋮ để lưu về máy hoặc chia sẻ.
 
 Mất mạng thì tệp nằm trong hàng đợi và tự tải lên sau. Trùng tên thì không ghi đè.
 
@@ -20,8 +21,9 @@ Mất mạng thì tệp nằm trong hàng đợi và tự tải lên sau. Trùng
 | API không chính thức / Private API | Apple không có API iCloud Drive cho Android. App gọi API web mà icloud.com dùng; Apple có thể đổi bất cứ lúc nào. |
 | Phiên hết hạn / Session expiry | Khi Apple yêu cầu, app báo để đăng nhập lại; tệp đang chờ được giữ nguyên. |
 | Advanced Data Protection | Phải bật “Truy cập dữ liệu iCloud trên web” và duyệt trên thiết bị Apple; quyền này ngắn hạn nên phải duyệt lại thường xuyên. |
-| Chỉ tải lên / Upload only | Không tải xuống, không đồng bộ hai chiều. |
-| Thư mục được chia sẻ / Shared folders | Không hiện trong danh sách chọn. |
+| Không đồng bộ / No sync | Tệp mở ra là bản sao chỉ đọc; sửa xong phải lưu lại lên iCloud, thành tệp mới. |
+| Pages, Numbers, Keynote | Android thường không có ứng dụng mở được; tài liệu dạng gói được tải về dưới dạng .zip. |
+| Thư mục được chia sẻ / Shared folders | Xem được, nhưng không chọn làm nơi lưu được. |
 | Mất mạng đúng bước cuối | Tệp có thể bị lưu hai bản (không mất tệp). |
 | iCloud Trung Quốc (icloud.com.cn) | Chưa hỗ trợ. |
 
