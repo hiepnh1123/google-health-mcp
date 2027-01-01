@@ -21,6 +21,7 @@ class App : Application() {
     val queue by lazy { UploadQueue(this) }
 
     val downloads by lazy { Downloads(this) }
+    val index by lazy { DriveIndex(this) }
 
     override fun onCreate() {
         super.onCreate()
@@ -51,6 +52,7 @@ class App : Application() {
         WebStorage.getInstance().deleteAllData()
         prefs().edit { clear() }
         downloads.clear()
+        index.clear()
     }
 
     private fun prefs() = getSharedPreferences("settings", Context.MODE_PRIVATE)

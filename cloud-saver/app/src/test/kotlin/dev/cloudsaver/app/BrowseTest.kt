@@ -4,9 +4,15 @@ import android.app.Application
 import android.content.Intent
 import android.os.Looper
 import android.view.View
+import android.widget.TextView
 import android.webkit.CookieManager
+import androidx.appcompat.widget.SearchView
+import androidx.core.content.FileProvider
+import androidx.core.view.children
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ApplicationProvider
+import com.google.android.material.appbar.MaterialToolbar
+import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -21,6 +27,8 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
@@ -30,6 +38,8 @@ class BrowseTest {
     private val server = MockWebServer()
     private val blobs = AtomicInteger()
     private var signedIn = true
+    private var delayMillis = 0L
+    private var workFolder = """[{"items":[]}]"""
 
     @Before fun setUp() {
         server.dispatcher = object : Dispatcher() {
@@ -40,8 +50,8 @@ class BrowseTest {
                     "/setup/validate" -> if (!signedIn) MockResponse().setResponseCode(421) else MockResponse().setBody(
                         """{"dsInfo":{"dsid":"4"},"webservices":{"drivews":{"url":"$base/d"},"docws":{"url":"$base/w"}}}""",
                     )
-                    "/d/retrieveItemDetailsInFolders" -> MockResponse().setBody(
-                        if ("work" in body) """[{"items":[]}]""" else """[{"items":[
+                    "/d/retrieveItemDetailsInFolders" -> MockResponse().setHeadersDelay(delayMillis, TimeUnit.MILLISECONDS).setBody(
+                        if ("work" in body) workFolder else """[{"items":[
                         {"type":"FILE","zone":"com.apple.CloudDocs","drivewsid":"FILE::z::1","docwsid":"1","name":"Báo cáo","extension":"pdf","size":5,"etag":"e1","dateModified":"2026-12-30T04:00:00Z"},
                         {"type":"FOLDER","zone":"com.apple.CloudDocs","drivewsid":"FOLDER::z::work","docwsid":"work","name":"Công việc"}]}]""",
                     )
@@ -52,6 +62,11 @@ class BrowseTest {
             }
         }
         server.start()
+        // It remembers the cache folder statically, but every test gets a new one.
+        FileProvider::class.java.getDeclaredField("sCache").run {
+            isAccessible = true
+            (get(null) as MutableMap<*, *>).clear()
+        }
         app.setupUrl = server.url("/setup").toString()
         CookieManager.getInstance().setCookie(app.setupUrl, "X-APPLE-WEBAUTH-TOKEN=a")
     }
@@ -85,6 +100,68 @@ class BrowseTest {
         waitUntil { activity.list().childCount == 2 }
         activity.onBackPressedDispatcher.onBackPressed()
         assertTrue(activity.isFinishing)
+    }
+
+    private fun BrowseActivity.search(text: String) {
+        val item = findViewById<MaterialToolbar>(R.id.toolbar).menu.children.first { it.actionView != null }
+        item.expandActionView()
+        (item.actionView as SearchView).setQuery(text, false)
+    }
+
+    private fun BrowseActivity.rowText(id: Int) =
+        list().findViewHolderForAdapterPosition(0)?.itemView?.findViewById<TextView>(id)?.text?.toString()
+
+    private val nested = """[{"items":[{"type":"FILE","zone":"com.apple.CloudDocs","drivewsid":"FILE::z::2",
+        "docwsid":"2","name":"Hợp đồng","extension":"txt","size":5,"etag":"E"}]}]"""
+
+    @Test fun `search finds nested files without accents and opens the current version`() {
+        workFolder = nested.replace("\"E\"", "\"old\"")
+        val activity = browse()
+        activity.search("hop dong")
+        waitUntil { activity.rowText(R.id.name) == "Hợp đồng.txt" }
+        assertEquals("iCloud Drive / Công việc", activity.rowText(R.id.details))
+        waitUntil { app.index.isFresh }
+
+        workFolder = nested.replace("\"E\"", "\"new\"")
+        repeat(2) {
+            activity.tap(0)
+            waitUntil { shadowOf(activity).nextStartedActivity?.action == Intent.ACTION_VIEW }
+        }
+        assertEquals(1, blobs.get())
+
+        workFolder = """[{"items":[]}]"""
+        activity.tap(0)
+        waitUntil { ShadowToast.getTextOfLatestToast()?.contains(app.getString(R.string.gone)) == true }
+    }
+
+    @Test fun `index is restored without network`() = runBlocking {
+        workFolder = nested
+        app.index.refresh(app.drive)
+        server.shutdown()
+        val restored = DriveIndex(app).apply { restore() }
+        val hit = restored.search("dong hop").single()
+        assertEquals(listOf("iCloud Drive", "Công việc"), hit.folders.map { it.name })
+        assertEquals(null, hit.item.owner)
+    }
+
+    @Test fun `leaving a slow folder shows no error`() {
+        delayMillis = 1_000
+        val activity = browse()
+        waitUntil { server.requestCount == 2 }
+        activity.search("bao")
+        waitUntil { activity.rowText(R.id.name) == "Báo cáo.pdf" }
+        waitUntil { app.index.isFresh }
+        assertEquals(null, ShadowToast.getLatestToast())
+    }
+
+    @Test fun `choosing a folder in the results goes there`() {
+        workFolder = nested
+        val activity = browse()
+        activity.search("cong viec")
+        waitUntil { activity.rowText(R.id.name) == "Công việc" }
+        activity.tap(0)
+        waitUntil { activity.rowText(R.id.name) == "Hợp đồng.txt" }
+        assertEquals("Công việc", activity.findViewById<MaterialToolbar>(R.id.toolbar).title)
     }
 
     @Test fun `expired session opens sign-in`() {

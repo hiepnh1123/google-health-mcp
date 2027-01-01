@@ -20,6 +20,8 @@ import androidx.work.workDataOf
 import dev.cloudsaver.core.SignInRequiredException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runInterruptible
 import java.io.IOException
 
@@ -58,6 +60,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             notify(SIGN_IN_NOTIFICATION, app.getString(R.string.needs_sign_in), item.name, SignInActivity::class.java)
             Result.failure(workDataOf(NEEDS_SIGN_IN to true))
         } catch (e: IOException) {
+            currentCoroutineContext().ensureActive()
             Log.w(TAG, "Will retry", e)
             if (runAttemptCount < MAX_RETRIES) Result.retry() else failed(item, notificationId, e)
         } catch (e: Exception) {

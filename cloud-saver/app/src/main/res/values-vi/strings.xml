@@ -49,4 +49,11 @@
     <string name="no_viewer">Máy không có ứng dụng mở được tệp này. Bạn có thể lưu về máy hoặc chia sẻ.</string>
     <string name="saved_to_phone">Đã lưu về máy</string>
     <string name="back">Quay lại</string>
+    <string name="search">Tìm kiếm</string>
+    <string name="search_hint">Tên tệp hoặc thư mục</string>
+    <string name="scanning">Đang quét iCloud Drive… %1$d mục</string>
+    <string name="searched">Tìm trong %1$d mục</string>
+    <string name="searched_partly">Tìm trong %1$d mục; %2$d thư mục không đọc được</string>
+    <string name="no_results">Không tìm thấy</string>
+    <string name="gone">Mục này đã bị chuyển hoặc xóa</string>
 </resources>

@@ -49,4 +49,11 @@
     <string name="no_viewer">No app on this phone can open this file. Save it to the phone or share it instead.</string>
     <string name="saved_to_phone">Saved to phone</string>
     <string name="back">Back</string>
+    <string name="search">Search</string>
+    <string name="search_hint">Name of file or folder</string>
+    <string name="scanning">Scanning iCloud Drive… %1$d items</string>
+    <string name="searched">Searching %1$d items</string>
+    <string name="searched_partly">Searching %1$d items; %2$d folders could not be read</string>
+    <string name="no_results">Nothing found</string>
+    <string name="gone">This item has been moved or deleted</string>
 </resources>

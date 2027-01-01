@@ -16,6 +16,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.text.Normalizer
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -396,6 +398,15 @@ class ICloudDrive(
         val TEXT = "text/plain".toMediaType()
     }
 }
+
+/**
+ * Form of a name used for searching: no case and no accents, so "bao cao" finds "Báo cáo".
+ * It also makes the two ways of storing an accented letter equal; Macs often use the other one.
+ */
+fun searchKey(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFD)
+    .replace(ACCENTS, "").lowercase(Locale.ROOT).replace('đ', 'd')
+
+private val ACCENTS = Regex("""\p{Mn}+""")
 
 /** Turns a display name from another app into one iCloud Drive accepts. */
 fun safeFileName(name: String?): String {

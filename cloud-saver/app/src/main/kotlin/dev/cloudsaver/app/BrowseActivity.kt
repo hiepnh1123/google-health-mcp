@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.text.format.Formatter
 import android.util.Log
+import android.view.MenuItem
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.PopupMenu
@@ -13,6 +14,7 @@ import android.widget.Toast
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SearchView
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -22,10 +24,13 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 import dev.cloudsaver.app.databinding.ActivityBrowseBinding
 import dev.cloudsaver.app.databinding.ItemDriveBinding
 import dev.cloudsaver.core.DriveItem
+import dev.cloudsaver.core.ICloudException
 import dev.cloudsaver.core.SignInRequiredException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
@@ -42,12 +47,16 @@ class BrowseActivity : AppCompatActivity() {
     private val path = ArrayDeque(listOf(DriveItem.ROOT))
     private val adapter = Items()
     private var loading: Job? = null
+    private lateinit var searchItem: MenuItem
+    private lateinit var searchBox: SearchView
+    private var searching: Job? = null
+    private var scanning: Job? = null
 
     /** The downloaded file waiting for the user to choose where to save it. */
     private var saving: File? = null
 
     private val signIn = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (it.resultCode == RESULT_OK) load() else showMessage(getString(R.string.needs_sign_in))
+        if (it.resultCode == RESULT_OK) reload() else showMessage(getString(R.string.needs_sign_in))
     }
     private val chooseTarget = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val target = result.data?.data ?: return@registerForActivityResult
@@ -62,6 +71,7 @@ class BrowseActivity : AppCompatActivity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                ensureActive() // A cancelled request fails like a network error; that is no news to the user.
                 failed(e)
             }
         }
@@ -76,10 +86,13 @@ class BrowseActivity : AppCompatActivity() {
         views.list.layoutManager = LinearLayoutManager(this)
         views.list.adapter = adapter
         views.toolbar.setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
-        views.toolbar.menu.add(R.string.reload).setOnMenuItemClickListener { load(); true }
-        views.retry.setOnClickListener { load() }
+        views.toolbar.menu.add(R.string.reload).setOnMenuItemClickListener { reload(); true }
+        views.retry.setOnClickListener { reload() }
+        addSearch()
         onBackPressedDispatcher.addCallback(this) {
-            if (path.size == 1) {
+            if (searchItem.isActionViewExpanded) {
+                searchItem.collapseActionView()
+            } else if (path.size == 1) {
                 finish()
             } else {
                 path.removeLast()
@@ -95,6 +108,88 @@ class BrowseActivity : AppCompatActivity() {
         outState.putString(SAVING, saving?.path)
     }
 
+    private fun addSearch() {
+        searchBox = SearchView(views.toolbar.context)
+        searchBox.queryHint = getString(R.string.search_hint)
+        searchBox.maxWidth = Int.MAX_VALUE
+        searchBox.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
+            override fun onQueryTextChange(text: String) = true.also {
+                // Collapsing clears the text; the folder is already on its way back then.
+                if (searchItem.isActionViewExpanded) showResults()
+            }
+            override fun onQueryTextSubmit(text: String) = true.also { searchBox.clearFocus() }
+        })
+        searchItem = views.toolbar.menu.add(R.string.search)
+        searchItem.setIcon(R.drawable.ic_search)
+        searchItem.actionView = searchBox
+        searchItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS or MenuItem.SHOW_AS_ACTION_COLLAPSE_ACTION_VIEW)
+        searchItem.setOnActionExpandListener(object : MenuItem.OnActionExpandListener {
+            override fun onMenuItemActionExpand(item: MenuItem) = true.also {
+                loading?.cancel()
+                startSearch(force = false)
+            }
+            override fun onMenuItemActionCollapse(item: MenuItem) = true.also {
+                searching?.cancel()
+                views.searchStatus.isVisible = false
+                load()
+            }
+        })
+    }
+
+    private fun reload() = if (searchItem.isActionViewExpanded) startSearch(force = true) else load()
+
+    private fun startSearch(force: Boolean) {
+        views.loading.isVisible = false
+        views.message.isVisible = false
+        views.searchStatus.isVisible = true
+        adapter.show(emptyList())
+        showResults()
+        // A scan goes on when the search box closes, so it can be picked up again here.
+        if (scanning?.isActive == true || (app.index.isFresh && !force)) return
+        scanning = lifecycleScope.launch {
+            try {
+                app.index.restore()
+                val updates = launch {
+                    while (true) {
+                        if (searchItem.isActionViewExpanded) showResults()
+                        delay(500)
+                    }
+                }
+                try {
+                    app.index.refresh(app.drive)
+                } finally {
+                    updates.cancel()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ensureActive()
+                if (searchItem.isActionViewExpanded) failed(e)
+            }
+            scanning = null
+            if (searchItem.isActionViewExpanded) showResults()
+        }
+    }
+
+    private fun showResults() {
+        val query = searchBox.query.toString()
+        searching?.cancel()
+        searching = lifecycleScope.launch {
+            val index = app.index
+            val results = withContext(Dispatchers.Default) { index.search(query) }
+            val scan = scanning?.isActive == true
+            views.searchStatus.text = when {
+                scan -> getString(R.string.scanning, index.count)
+                index.unreadable > 0 -> getString(R.string.searched_partly, index.count, index.unreadable)
+                else -> getString(R.string.searched, index.count)
+            }
+            adapter.show(results.map { Shown(it.item, it.folders) })
+            val nothing = results.isEmpty() && query.isNotBlank() && !scan
+            views.messageText.setText(R.string.no_results)
+            views.message.isVisible = nothing
+        }
+    }
+
     private fun load() {
         val folder = path.last()
         views.toolbar.title = folder.name
@@ -106,12 +201,13 @@ class BrowseActivity : AppCompatActivity() {
         loading = lifecycleScope.launch {
             try {
                 val items = runInterruptible(Dispatchers.IO) { app.drive.run { list(openSession(), folder) } }
-                adapter.show(items)
+                adapter.show(items.map { Shown(it, null) })
                 views.loading.isVisible = false
                 if (items.isEmpty()) showMessage(getString(R.string.empty_folder))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                ensureActive()
                 failed(e)
                 showMessage(getString(R.string.load_failed, e.message ?: e.toString()))
             }
@@ -135,8 +231,16 @@ class BrowseActivity : AppCompatActivity() {
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
-    /** Downloads [item] with a progress dialog, then hands the local copy to [use]. */
-    private fun download(item: DriveItem, use: (File) -> Unit) {
+    /** The index may be out of date, so look a search result up again before using it. */
+    private fun current(shown: Shown): DriveItem {
+        val folder = shown.folders?.last() ?: return shown.item
+        return app.drive.run { list(openSession(), folder) }.find { it.driveId == shown.item.driveId }
+            ?: throw ICloudException(getString(R.string.gone))
+    }
+
+    /** Downloads the item with a progress dialog, then hands the local copy to [use]. */
+    private fun download(shown: Shown, use: (File) -> Unit) {
+        val item = shown.item
         val bar = LinearProgressIndicator(this).apply { isIndeterminate = true }
         val margin = (24 * resources.displayMetrics.density).toInt()
         val frame = android.widget.FrameLayout(this).apply {
@@ -154,12 +258,12 @@ class BrowseActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         job = lifecycleScope.launch {
             try {
-                var shown = -1
+                var lastPercent = -1
                 val file = runInterruptible(Dispatchers.IO) {
-                    app.downloads.get(item) { received, total ->
+                    app.downloads.get(current(shown)) { received, total ->
                         val percent = if (total <= 0) 0 else (received * 100 / total).toInt().coerceAtMost(100)
-                        if (percent != shown) {
-                            shown = percent
+                        if (percent != lastPercent) {
+                            lastPercent = percent
                             runOnUiThread { bar.setProgressCompat(percent, true) }
                         }
                     }
@@ -169,6 +273,7 @@ class BrowseActivity : AppCompatActivity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                ensureActive()
                 failed(e)
             } finally {
                 dialog.dismiss()
@@ -177,13 +282,21 @@ class BrowseActivity : AppCompatActivity() {
         }
     }
 
-    private fun open(item: DriveItem) {
-        if (item.isFolder) {
-            path.addLast(item)
-            load()
+    private fun open(shown: Shown) {
+        if (shown.item.isFolder) {
+            if (shown.folders == null) {
+                path.addLast(shown.item)
+                load()
+            } else {
+                path.clear()
+                path.addAll(shown.folders + shown.item)
+                // Closing the search loads the new folder.
+                searchItem.collapseActionView()
+            }
             return
         }
-        download(item) { file ->
+        searchBox.clearFocus()
+        download(shown) { file ->
             val intent = Intent(Intent.ACTION_VIEW)
                 .setDataAndType(app.downloads.uri(file), app.downloads.mimeType(file))
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -191,7 +304,7 @@ class BrowseActivity : AppCompatActivity() {
         }
     }
 
-    private fun share(item: DriveItem) = download(item) { file ->
+    private fun share(shown: Shown) = download(shown) { file ->
         val uri = app.downloads.uri(file)
         val intent = Intent(Intent.ACTION_SEND)
             .setType(app.downloads.mimeType(file))
@@ -201,7 +314,7 @@ class BrowseActivity : AppCompatActivity() {
         start(Intent.createChooser(intent, null))
     }
 
-    private fun saveToPhone(item: DriveItem) = download(item) { file ->
+    private fun saveToPhone(shown: Shown) = download(shown) { file ->
         saving = file
         chooseTarget.launch(
             Intent(Intent.ACTION_CREATE_DOCUMENT)
@@ -229,11 +342,16 @@ class BrowseActivity : AppCompatActivity() {
         return listOfNotNull(size, date).joinToString(" · ")
     }
 
+    /** A row: an item, plus the folders leading to it when it is a search result. */
+    private data class Shown(val item: DriveItem, val folders: List<DriveItem>?)
+
     private inner class Items : RecyclerView.Adapter<Row>() {
-        private var items = emptyList<DriveItem>()
+        private var items = emptyList<Shown>()
 
         @android.annotation.SuppressLint("NotifyDataSetChanged")
-        fun show(new: List<DriveItem>) {
+        fun show(new: List<Shown>) {
+            // Redrawing under a finger would lose the tap, so skip it when nothing changed.
+            if (new == items) return
             items = new
             notifyDataSetChanged()
         }
@@ -243,19 +361,20 @@ class BrowseActivity : AppCompatActivity() {
             Row(ItemDriveBinding.inflate(layoutInflater, parent, false))
 
         override fun onBindViewHolder(holder: Row, position: Int) {
-            val item = items[position]
+            val shown = items[position]
+            val item = shown.item
             holder.views.run {
                 name.text = item.name
-                details.text = details(item)
+                details.text = shown.folders?.joinToString(" / ") { it.name } ?: details(item)
                 icon.setImageResource(if (item.isFolder) R.drawable.ic_folder else R.drawable.ic_file)
-                root.setOnClickListener { open(item) }
+                root.setOnClickListener { open(shown) }
                 more.isVisible = !item.isFolder
                 more.contentDescription = getString(R.string.more_for, item.name)
                 more.setOnClickListener { anchor ->
                     PopupMenu(this@BrowseActivity, anchor).apply {
-                        menu.add(R.string.open).setOnMenuItemClickListener { open(item); true }
-                        menu.add(R.string.save_to_phone).setOnMenuItemClickListener { saveToPhone(item); true }
-                        menu.add(R.string.share).setOnMenuItemClickListener { share(item); true }
+                        menu.add(R.string.open).setOnMenuItemClickListener { open(shown); true }
+                        menu.add(R.string.save_to_phone).setOnMenuItemClickListener { saveToPhone(shown); true }
+                        menu.add(R.string.share).setOnMenuItemClickListener { share(shown); true }
                     }.show()
                 }
             }

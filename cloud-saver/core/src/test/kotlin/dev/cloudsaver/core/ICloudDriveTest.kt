@@ -192,6 +192,11 @@ class ICloudDriveTest {
         assertEquals(Folder("FOLDER::com.apple.CloudDocs::d9", "w9", "New"), drive.createFolder(drive.openSession(), Folder.ROOT, "New"))
     }
 
+    @Test fun `search ignores accents, case and how accents are stored`() {
+        assertEquals("dien thoai bao cao.pdf", searchKey("Điện Thoại BÁO CÁO.pdf"))
+        assertEquals(searchKey("\u1ebf"), searchKey("e\u0302\u0301"))
+    }
+
     @Test fun `file names are made safe`() {
         assertEquals("a_b.txt", safeFileName("a/b.txt"))
         assertEquals("file", safeFileName(" "))
