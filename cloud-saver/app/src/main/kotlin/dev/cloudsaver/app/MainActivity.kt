@@ -52,6 +52,7 @@ class MainActivity : AppCompatActivity() {
         signOut.setOnMenuItemClickListener { confirmSignOut(); true }
         views.signIn.setOnClickListener { openSignIn() }
         views.browse.setOnClickListener { startActivity(Intent(this, BrowseActivity::class.java)) }
+        views.browsePhotos.setOnClickListener { startActivity(Intent(this, PhotosActivity::class.java)) }
         views.changeFolder.setOnClickListener {
             FolderPicker(this, ::openSignIn) {
                 app.destination = it

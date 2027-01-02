@@ -50,6 +50,13 @@
                     android:layout_marginTop="12dp"
                     android:text="@string/browse" />
 
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/browsePhotos"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/browse_photos" />
+
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

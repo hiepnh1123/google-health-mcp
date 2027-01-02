@@ -18,6 +18,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.lifecycleScope
 import dev.cloudsaver.app.databinding.ActivitySignInBinding
 import dev.cloudsaver.core.Folder
+import dev.cloudsaver.core.PhotoPager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -32,6 +33,8 @@ class SignInActivity : AppCompatActivity() {
     private lateinit var views: ActivitySignInBinding
     private lateinit var web: WebView
     private var checking = false
+    private val forPhotos by lazy { intent.getBooleanExtra(FOR_PHOTOS, false) }
+    private val startPage get() = if (forPhotos) PHOTOS_PAGE else DRIVE_PAGE
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -82,7 +85,7 @@ class SignInActivity : AppCompatActivity() {
             if (web.canGoBack()) web.goBack() else finish()
         }
 
-        web.loadUrl(DRIVE_PAGE)
+        web.loadUrl(startPage)
         lifecycleScope.launch {
             while (true) {
                 delay(4_000)
@@ -100,7 +103,7 @@ class SignInActivity : AppCompatActivity() {
         checking = true
         try {
             withContext(Dispatchers.IO) {
-                app.drive.listFolders(app.drive.openSession(), Folder.ROOT)
+                if (forPhotos) PhotoPager(app.drive).next() else app.drive.listFolders(app.drive.openSession(), Folder.ROOT)
                 CookieManager.getInstance().flush()
                 app.queue.resume()
             }
@@ -127,7 +130,7 @@ class SignInActivity : AppCompatActivity() {
         web.settings.loadWithOverviewMode = desktop
         web.settings.builtInZoomControls = desktop
         web.settings.displayZoomControls = false
-        web.loadUrl(DRIVE_PAGE)
+        web.loadUrl(startPage)
     }
 
     private fun openOutside(uri: Uri) {
@@ -146,6 +149,9 @@ class SignInActivity : AppCompatActivity() {
     }
 
     companion object {
+        /** Ask for access to the photo library; with Advanced Data Protection it is granted apart. */
+        const val FOR_PHOTOS = "forPhotos"
+        private const val PHOTOS_PAGE = "https://www.icloud.com/photos/"
         private const val DRIVE_PAGE = "https://www.icloud.com/iclouddrive/"
 
         fun isApple(uri: Uri): Boolean {

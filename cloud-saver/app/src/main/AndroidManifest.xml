@@ -34,6 +34,19 @@
             android:exported="false"
             android:label="@string/browse" />
 
+        <activity
+            android:name=".PhotosActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
+            android:exported="false"
+            android:label="@string/browse_photos" />
+
+        <activity
+            android:name=".PhotoActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
+            android:exported="false"
+            android:label="@string/browse_photos"
+            android:theme="@style/Theme.CloudSaver.Dark" />
+
         <!-- Lends a downloaded file to the app the user opens it with. -->
         <provider
             android:name="androidx.core.content.FileProvider"

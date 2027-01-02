@@ -13,7 +13,8 @@ App Android lưu tệp thẳng vào iCloud Drive và mở tệp có sẵn trên 
 4. **Xem tệp trên iCloud Drive**: chạm vào tệp để mở; nút ⋮ để lưu về máy hoặc chia sẻ.
 5. **Tìm nhanh**: nút 🔍 trong màn hình xem tệp; gõ một phần tên, không cần dấu.
 6. **Sắp xếp** theo tên, ngày cập nhật, ngày tạo, kích thước hoặc loại tệp; app nhớ lựa chọn. Thư mục luôn đứng trước.
-7. **Tải ảnh lên** iCloud Photos hoặc iCloud Drive; cũng có trong menu Chia sẻ của ảnh: **Lưu vào iCloud Photos**.
+7. **Xem ảnh trên iCloud Photos**: lưới ảnh mới nhất trước; chạm để xem toàn màn hình, vuốt sang ảnh khác, chụm hoặc chạm hai lần để phóng to; lưu về máy hoặc chia sẻ từ nút ⋮.
+8. **Tải ảnh lên** iCloud Photos hoặc iCloud Drive; cũng có trong menu Chia sẻ của ảnh: **Lưu vào iCloud Photos**.
 
 Mất mạng thì tệp nằm trong hàng đợi và tự tải lên sau. Trùng tên thì không ghi đè.
 
@@ -27,6 +28,7 @@ Mất mạng thì tệp nằm trong hàng đợi và tự tải lên sau. Trùng
 | Không đồng bộ / No sync | Tệp mở ra là bản sao chỉ đọc; sửa xong phải lưu lại lên iCloud, thành tệp mới. |
 | Sắp xếp thư mục / Sorting folders | iCloud chỉ cho biết ngày tạo của thư mục; xếp theo tiêu chí khác thì thư mục xếp theo tên. |
 | Ảnh HEIC / HEIC photos | App không ghi lại được HEIC, nên ảnh HEIC có vị trí bị giữ lại khi bật “Xóa vị trí GPS”. |
+| Xem ảnh / Viewing photos | Chỉ thư viện cá nhân: chưa có album, thư viện dùng chung và phần video của Live Photo; ảnh bị ẩn không hiện. Video được tải về rồi mở bằng ứng dụng khác. |
 | Tìm kiếm / Search | Chỉ tìm theo tên, không tìm trong nội dung. Lần đầu app phải quét hết các thư mục. |
 | Pages, Numbers, Keynote | Android thường không có ứng dụng mở được; tài liệu dạng gói được tải về dưới dạng .zip. |
 | Thư mục được chia sẻ / Shared folders | Xem được, nhưng không chọn làm nơi lưu được. |
@@ -40,6 +42,8 @@ Mất mạng thì tệp nằm trong hàng đợi và tự tải lên sau. Trùng
 - App chỉ gửi dữ liệu qua HTTPS tới `icloud.com`, `icloud-content.com` và `apple.com`, kể cả khi bị chuyển hướng.
 - Ảnh được chọn qua trình chọn ảnh của Android: app không có quyền đọc thư viện ảnh.
 - Vị trí GPS bị xóa khỏi bản tải lên (mặc định bật) rồi kiểm tra lại; ảnh không chắc đã sạch thì không gửi. Chỉ áp dụng cho **Tải ảnh lên** và **Lưu vào iCloud Photos**; đường **Lưu vào iCloud Drive** và **Chọn tệp** giữ nguyên tệp gốc.
+- Khi chia sẻ ảnh từ iCloud Photos, vị trí GPS cũng bị xóa (theo cùng tùy chọn); ảnh HEIC có vị trí được chia sẻ bằng bản JPEG đã xóa vị trí. Video không xóa được vị trí nên app hỏi trước. **Lưu về máy** giữ nguyên bản gốc.
+- Ảnh đã xem nằm trong vùng riêng của app: đăng xuất là xóa hết, bản cũ hơn 7 ngày bị xóa khi mở lại màn hình ảnh. App không hỏi iCloud về vị trí chụp; nội dung màn hình ảnh và tệp bị ẩn khỏi danh sách ứng dụng gần đây (Android 13 trở lên).
 - Log không ghi tên tệp; màn hình khóa được đặt để không hiện tên tệp; trang đăng nhập không chụp màn hình được.
 - Chỉ cài bản **release**. Bản debug cho phép đọc dữ liệu riêng của app qua USB.
 - Tắt sao lưu Android cho app, để cookie và tệp đang chờ không rời máy.

@@ -77,4 +77,12 @@
     <string name="queued_photos">Đã đưa vào hàng đợi iCloud Photos: %1$d</string>
     <string name="share_photos_label">Lưu vào iCloud Photos</string>
     <string name="close">Đóng</string>
+    <string name="browse_photos">Xem ảnh trên iCloud Photos</string>
+    <string name="no_photos">Không có ảnh trong iCloud Photos</string>
+    <string name="play">Phát video</string>
+    <string name="photo_taken">Ảnh, %1$s</string>
+    <string name="video_taken">Video, %1$s</string>
+    <string name="photo_failed">Không tải được ảnh này</string>
+    <string name="share_video_title">Chia sẻ video này?</string>
+    <string name="share_video">Video có thể chứa vị trí quay, và ứng dụng không xóa được thông tin này.</string>
 </resources>

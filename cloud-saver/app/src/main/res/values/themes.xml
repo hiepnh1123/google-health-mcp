@@ -9,4 +9,8 @@
         <item name="android:windowMinWidthMinor">85%</item>
         <item name="android:windowCloseOnTouchOutside">false</item>
     </style>
+    <style name="Theme.CloudSaver.Dark" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#8AB8FF</item>
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
 </resources>

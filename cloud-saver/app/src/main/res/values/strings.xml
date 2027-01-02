@@ -77,4 +77,13 @@
     <string name="queued_photos">Queued for iCloud Photos: %1$d</string>
     <string name="share_photos_label">Save to iCloud Photos</string>
     <string name="close">Close</string>
+    <string name="browse_photos">View iCloud Photos</string>
+    <string name="no_photos">No photos in iCloud Photos</string>
+    <string name="play">Play video</string>
+    <string name="photo_taken">Photo, %1$s</string>
+    <string name="video_taken">Video, %1$s</string>
+    <string name="photo_failed">Could not load this photo</string>
+    <string name="share_video_title">Share this video?</string>
+    <string name="share_video">The video may say where it was recorded, and this app cannot remove that.</string>
+    <string name="video_mark" translatable="false">▶ %1$s</string>
 </resources>

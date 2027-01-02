@@ -1,13 +1,10 @@
 package dev.cloudsaver.app
 
-import android.content.ActivityNotFoundException
-import android.content.ClipData
 import android.content.Intent
 import android.os.Bundle
 import android.text.format.Formatter
 import android.view.MenuItem
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.widget.PopupMenu
 import android.widget.Toast
 import androidx.activity.addCallback
@@ -19,7 +16,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.progressindicator.LinearProgressIndicator
 import dev.cloudsaver.app.databinding.ActivityBrowseBinding
 import dev.cloudsaver.app.databinding.ItemDriveBinding
 import dev.cloudsaver.core.DriveItem
@@ -36,7 +32,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.IOException
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -53,34 +48,14 @@ class BrowseActivity : AppCompatActivity() {
     private var searching: Job? = null
     private var scanning: Job? = null
 
-    /** The downloaded file waiting for the user to choose where to save it. */
-    private var saving: File? = null
+    private val files = FileActions(this, ::failed)
 
     private val signIn = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == RESULT_OK) reload() else showMessage(getString(R.string.needs_sign_in))
     }
-    private val chooseTarget = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val target = result.data?.data ?: return@registerForActivityResult
-        val source = saving ?: return@registerForActivityResult
-        lifecycleScope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    val output = contentResolver.openOutputStream(target) ?: throw IOException("Cannot write")
-                    output.use { out -> source.inputStream().use { it.copyTo(out) } }
-                }
-                toast(getString(R.string.saved_to_phone))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                ensureActive() // A cancelled request fails like a network error; that is no news to the user.
-                failed(e)
-            }
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        saving = savedInstanceState?.getString(SAVING)?.let(::File)
+        hideFromRecents()
         views = ActivityBrowseBinding.inflate(layoutInflater)
         setContentView(views.root)
         views.root.padForSystemBars()
@@ -103,11 +78,6 @@ class BrowseActivity : AppCompatActivity() {
         }
         lifecycleScope.launch(Dispatchers.IO) { app.downloads.removeOld() }
         load()
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putString(SAVING, saving?.path)
     }
 
     private fun addSearch() {
@@ -281,49 +251,8 @@ class BrowseActivity : AppCompatActivity() {
             ?: throw ICloudException(getString(R.string.gone))
     }
 
-    /** Downloads the item with a progress dialog, then hands the local copy to [use]. */
-    private fun download(shown: Shown, use: (File) -> Unit) {
-        val item = shown.item
-        val bar = LinearProgressIndicator(this).apply { isIndeterminate = true }
-        val margin = (24 * resources.displayMetrics.density).toInt()
-        val frame = android.widget.FrameLayout(this).apply {
-            setPadding(margin, margin, margin, 0)
-            addView(bar)
-        }
-        var job: Job? = null
-        val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.downloading)
-            .setMessage(item.name)
-            .setView(frame)
-            .setCancelable(false)
-            .setNegativeButton(R.string.cancel) { _, _ -> job?.cancel() }
-            .show()
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        job = lifecycleScope.launch {
-            try {
-                var lastPercent = -1
-                val file = runInterruptible(Dispatchers.IO) {
-                    app.downloads.get(current(shown)) { received, total ->
-                        val percent = if (total <= 0) 0 else (received * 100 / total).toInt().coerceAtMost(100)
-                        if (percent != lastPercent) {
-                            lastPercent = percent
-                            runOnUiThread { bar.setProgressCompat(percent, true) }
-                        }
-                    }
-                }
-                dialog.dismiss()
-                use(file)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                ensureActive()
-                failed(e)
-            } finally {
-                dialog.dismiss()
-                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            }
-        }
-    }
+    private fun download(shown: Shown, use: (File) -> Unit) =
+        files.download(shown.item.name, { progress -> app.downloads.get(current(shown), progress) }, use)
 
     private fun open(shown: Shown) {
         if (shown.item.isFolder) {
@@ -339,41 +268,12 @@ class BrowseActivity : AppCompatActivity() {
             return
         }
         searchBox.clearFocus()
-        download(shown) { file ->
-            val intent = Intent(Intent.ACTION_VIEW)
-                .setDataAndType(app.downloads.uri(file), app.downloads.mimeType(file))
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            start(intent)
-        }
+        download(shown, files::view)
     }
 
-    private fun share(shown: Shown) = download(shown) { file ->
-        val uri = app.downloads.uri(file)
-        val intent = Intent(Intent.ACTION_SEND)
-            .setType(app.downloads.mimeType(file))
-            .putExtra(Intent.EXTRA_STREAM, uri)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        intent.clipData = ClipData.newRawUri(null, uri)
-        start(Intent.createChooser(intent, null))
-    }
+    private fun share(shown: Shown) = download(shown, files::share)
 
-    private fun saveToPhone(shown: Shown) = download(shown) { file ->
-        saving = file
-        chooseTarget.launch(
-            Intent(Intent.ACTION_CREATE_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType(app.downloads.mimeType(file))
-                .putExtra(Intent.EXTRA_TITLE, file.name),
-        )
-    }
-
-    private fun start(intent: Intent) {
-        try {
-            startActivity(intent)
-        } catch (e: ActivityNotFoundException) {
-            toast(getString(R.string.no_viewer))
-        }
-    }
+    private fun saveToPhone(shown: Shown) = download(shown, files::save)
 
     private fun details(item: DriveItem): String {
         val date = date(item)
@@ -439,8 +339,4 @@ class BrowseActivity : AppCompatActivity() {
     }
 
     private class Row(val views: ItemDriveBinding) : RecyclerView.ViewHolder(views.root)
-
-    private companion object {
-        const val SAVING = "saving"
-    }
 }

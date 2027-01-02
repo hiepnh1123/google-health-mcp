@@ -1,9 +1,11 @@
 package dev.cloudsaver.app
 
+import android.app.Activity
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.os.Build
 import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.WebSettings
@@ -23,6 +25,7 @@ class App : Application() {
     val queue by lazy { UploadQueue(this) }
 
     val downloads by lazy { Downloads(this) }
+    val photos by lazy { PhotoStore(this) }
     val index by lazy { DriveIndex(this) }
 
     override fun onCreate() {
@@ -69,6 +72,7 @@ class App : Application() {
         prefs().edit { clear() }
         downloads.clear()
         index.clear()
+        photos.clear()
     }
 
     private fun prefs() = getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -88,6 +92,11 @@ data class Destination(val folderId: String, val path: String) {
 /** Logs the kind of failure only: messages can hold file names, and logs get shared. */
 fun logFailure(tag: String, what: String, e: Throwable) {
     Log.w(tag, "$what: ${e.javaClass.simpleName}")
+}
+
+/** Keeps what this screen shows out of the recent apps list; screenshots still work. */
+fun Activity.hideFromRecents() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(false)
 }
 
 val Context.app get() = applicationContext as App

@@ -85,6 +85,8 @@ class Session internal constructor(
     internal val dsid: String,
     /** Null when the account has no iCloud Photos on the web. */
     internal val photosUrl: String?,
+    /** Where the photo library can be read; null like [photosUrl]. */
+    internal val databaseUrl: String?,
 )
 
 private const val ZONE = "com.apple.CloudDocs"
@@ -145,8 +147,8 @@ class ICloudDrive(
             }
         val dsid = account.optJSONObject("dsInfo")?.optString("dsid").orEmpty()
         if (dsid.isEmpty()) throw SignInRequiredException("Sign-in is not complete")
-        val photos = services?.optJSONObject("photosupload")?.optString("url")?.ifEmpty { null }
-        return Session(service("drivews"), service("docws"), dsid, photos)
+        fun optional(name: String) = services?.optJSONObject(name)?.optString("url")?.ifEmpty { null }
+        return Session(service("drivews"), service("docws"), dsid, optional("photosupload"), optional("ckdatabasews"))
     }
 
     /** Everything in [folder]: folders first, then files, by name. */
@@ -221,11 +223,17 @@ class ICloudDrive(
         val data = link("data_token")
         val url = data ?: link("package_token") ?: throw ICloudException("iCloud gave no download link")
 
-        val part = File(target.path + ".part")
+        save(url, item.size, target, onProgress)
+        return data == null
+    }
+
+    private fun save(url: String, expected: Long, target: File, onProgress: (Long, Long) -> Unit) {
+        // A cancelled download may still be cleaning up while the next one for the same file starts.
+        val part = File("${target.path}.${UUID.randomUUID()}.part")
         try {
             execute(Request.Builder().url(url)) { response ->
                 val body = response.body ?: throw TemporaryICloudException("Empty answer from iCloud")
-                val total = body.contentLength().takeIf { it > 0 } ?: item.size
+                val total = body.contentLength().takeIf { it > 0 } ?: expected
                 part.outputStream().use { output ->
                     val input = body.byteStream()
                     val buffer = ByteArray(64 * 1024)
@@ -243,7 +251,6 @@ class ICloudDrive(
         } finally {
             part.delete()
         }
-        return data == null
     }
 
     fun createFolder(session: Session, parent: Folder, name: String): Folder {
@@ -407,6 +414,56 @@ class ICloudDrive(
                 throw TemporaryICloudException("iCloud Photos is unavailable ($status)")
             else -> throw ICloudException("iCloud Photos refused the photo ($status)")
         }
+    }
+
+    private fun photoQuery(session: Session, path: String, body: JSONObject): JSONObject {
+        val database = session.databaseUrl ?: throw ICloudException("iCloud Photos is not available for this account")
+        val url = "$database/database/1/com.apple.photos.cloud/production/private/$path?remapEnums=true&getCurrentSyncToken=true"
+        return JSONObject(post(url, session, body.toString()))
+    }
+
+    private fun photoZone() = JSONObject().put("zoneName", PHOTO_ZONE).put("zoneType", "REGULAR_CUSTOM_ZONE")
+
+    private fun filter(name: String, comparator: String, type: String, value: Any) = JSONObject()
+        .put("fieldName", name).put("comparator", comparator)
+        .put("fieldValue", JSONObject().put("type", type).put("value", value))
+
+    /** Number of photos and videos in the library, or 0 when iCloud does not say. */
+    internal fun photoCount(session: Session): Int {
+        val ids = JSONArray().put("CPLAssetByAssetDateWithoutHiddenOrDeleted")
+        val query = JSONObject().put("recordType", "HyperionIndexCountLookup")
+            .put("filterBy", filter("indexCountID", "IN", "STRING_LIST", ids))
+        val batch = JSONArray().put(
+            JSONObject().put("resultsLimit", 1).put("query", query).put("zoneWide", true).put("zoneID", photoZone()),
+        )
+        val answer = photoQuery(session, "internal/records/query/batch", JSONObject().put("batch", batch))
+        return answer.optJSONArray("batch")?.optJSONObject(0)?.optJSONArray("records")?.optJSONObject(0)
+            ?.optJSONObject("fields")?.optJSONObject("itemCount")?.optInt("value") ?: 0
+    }
+
+    /** Up to [limit] photos from position [rank] of the library, going up or down. */
+    internal fun photosAt(session: Session, rank: Int, descending: Boolean, limit: Int): List<Photo> {
+        val query = JSONObject().put("recordType", "CPLAssetAndMasterByAssetDateWithoutHiddenOrDeleted").put(
+            "filterBy",
+            JSONArray()
+                .put(filter("direction", "EQUALS", "STRING", if (descending) "DESCENDING" else "ASCENDING"))
+                .put(filter("startRank", "EQUALS", "INT64", rank)),
+        )
+        val body = JSONObject()
+            .put("query", query)
+            .put("zoneID", photoZone())
+            .put("desiredKeys", JSONArray(PHOTO_KEYS))
+            // Every photo takes two records.
+            .put("resultsLimit", limit * 2)
+        return parsePhotos(photoQuery(session, "records/query", body).optJSONArray("records") ?: JSONArray())
+    }
+
+    /** Downloads one version of a photo into [target], which appears only once it is complete. */
+    fun download(file: PhotoFile, target: File, onProgress: (received: Long, total: Long) -> Unit = { _, _ -> }) = try {
+        save(file.url, file.size, target, onProgress)
+    } catch (e: SignInRequiredException) {
+        // These addresses carry their own permission, so a refusal is about the address.
+        throw TemporaryICloudException("The link to this photo has expired; reload the list")
     }
 
     private fun uploadToken(): String {
